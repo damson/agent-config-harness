@@ -17,10 +17,6 @@ setup:
 check:
     @./bin/check-health.sh
 
-# Turn the impeccable design hook on in frontend projects (prompts per project).
-impeccable-hooks *ARGS:
-    @./bin/impeccable-hooks.sh {{ARGS}}
-
 # Install the third-party skill bundles in config/external-skills.conf (prompts).
 skills-install *ARGS:
     @./bin/install-external-skills.sh {{ARGS}}

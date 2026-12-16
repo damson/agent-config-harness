@@ -247,50 +247,34 @@ file that is not UI (`.tsx`, `.jsx`, `.html`, `.css` and the like). The install
 line pins the version, so bump it deliberately (`npm view impeccable version`),
 and turns telemetry off, a per-machine setting in `~/.impeccable/config.json`.
 A machine that installed impeccable before this line gets both from
-`just skills-refresh --only impeccable --yes`, since a plain install skips a
-provider already present.
+`./bin/install-external-skills.sh --only impeccable --refresh --yes`, since an
+install without `--refresh` skips a provider already present.
 
 The hook runs the vendor's engine unsandboxed, with the agent's environment and
 network access; its launcher checks downloaded binaries against
 `scripts/engine-checksums.txt`.
 
-Whether the hook fires in a project is that project's setting, in
-`.impeccable/config.json` under `hook.enabled`. With no such file it fires: the
-default is on, so `hooks off` is how a repo opts out.
+Whether it fires in a project is that project's setting, and the vendor's CLI
+owns it; this repo keeps no copy of its rules. With no `.impeccable/config.json`
+the hook fires, so `hooks off` is how a repo opts out:
 
 ```bash
-~/.claude/skills/impeccable/scripts/impeccable hooks on      # in the project root
+~/.claude/skills/impeccable/scripts/impeccable hooks status  # in the project root
+~/.claude/skills/impeccable/scripts/impeccable hooks on
 ~/.claude/skills/impeccable/scripts/impeccable hooks off
-~/.claude/skills/impeccable/scripts/impeccable hooks status  # "wiring .claude: wired"
 ```
 
-`hooks on` also removes the per-project entries older versions wrote into
-`.claude/settings.local.json`, which would otherwise run the detector twice.
-`hooks on` also records the local consent in `.impeccable/config.local.json`,
-which with the cache stays out of git. `.impeccable/config.json` is meant to be
+`hooks on` records the local consent in `.impeccable/config.local.json`, which
+with the cache stays out of git. `.impeccable/config.json` is meant to be
 shared: commit it where the team wants the switch in the repo, or exclude the
 whole folder in `.git/info/exclude` to keep the choice per machine.
 
-`just impeccable-hooks` checks the frontend projects in one pass, with the
-installed skill's own CLI rather than a fresh `npx` fetch; that CLI still
-downloads its engine on first use. It repairs a project whose old per-project
-entry duplicates the hook, and turns an explicit `off` back on only in a
-project you name:
-
-```bash
-just impeccable-hooks --list     # each project's state: on, off, duplicated
-just impeccable-hooks            # prompt per project that needs a repair
-just impeccable-hooks <path>     # just this one, turning an explicit off back on
-```
-
-"Frontend project" is not a hardcoded list. A domain qualifies when **its own
-`CLAUDE.md` mentions impeccable**, and its projects are the git repos directly under
-`~/<workspace-path>` for each path the domain registers. Adding the rule to another
-domain's guide brings that domain in with no change here.
-
-The recipe never changes anything unattended: with no TTY and no `--yes` it reports
-and exits.
+**Coming from a version before 4.13**, which wired the hook per project into
+`.claude/settings.local.json`: run `hooks on` once in each of those projects. It
+moves the hook to the user-level settings and removes the project's own entries,
+which would otherwise run the detector twice; `hooks status` then reads
+`wiring .claude: wired`.
 
 `/impeccable init` still has to be run once per project **inside a session**; it is a
 slash command and writes the `PRODUCT.md` / `DESIGN.md` brief, so it cannot be
-scripted from here. The recipe says so after turning the hook on.
+scripted from here.
