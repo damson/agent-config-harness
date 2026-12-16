@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 #
-# AI Setup — impeccable per-project design hook
+# AI Setup: impeccable design hook, per project
 #
-# The impeccable SKILL installs globally (see install-external-skills.sh). Its
-# design-detector HOOK does not: it is written per project AND per machine, into
-# the gitignored .claude/settings.local.json. So a project you cloned, or a
-# teammate's checkout, has the skill but no hook until this runs there.
+# The impeccable skill and its design-detector hook install once per machine
+# (see install-external-skills.sh): the hook sits in the user's Claude Code
+# settings. Whether it fires in a project is that project's own setting,
+# hook.enabled in .impeccable/config.json, which `impeccable hooks on` writes.
+# The same command removes the per-project entries older impeccable versions
+# wrote into .claude/settings.local.json, which would run the detector twice.
 #
 # Usage:
 #   ./bin/impeccable-hooks.sh                 # every frontend project found (prompts)
 #   ./bin/impeccable-hooks.sh --list          # report status, change nothing
-#   ./bin/impeccable-hooks.sh --yes           # install without prompting
+#   ./bin/impeccable-hooks.sh --yes           # turn the hook on without prompting
 #   ./bin/impeccable-hooks.sh <path> [<path>] # only these projects
+#
+# IMPECCABLE_BIN overrides the CLI, default the installed skill's launcher.
 #
 # "Frontend project" is not hardcoded: a domain counts when its own guide tells
 # the reader to use impeccable, and projects are its workspace folders under
@@ -72,17 +76,23 @@ discover_projects() {
     done < <(frontend_domains)
 }
 
+IMPECCABLE_BIN="${IMPECCABLE_BIN:-$HOME/.claude/skills/impeccable/scripts/impeccable}"
+
+# On means hook.enabled is true in the project's config, and no entry an older
+# version wrote is left in the local settings to run the detector a second time.
 has_hook() {
-    local settings="$1/.claude/settings.local.json"
-    [ -f "$settings" ] && grep -qi 'impeccable' "$settings"
+    local cfg="$1/.impeccable/config.json" settings="$1/.claude/settings.local.json"
+    [ -f "$cfg" ] || return 1
+    python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("hook",{}).get("enabled") is True else 1)' "$cfg" 2>/dev/null || return 1
+    ! { [ -f "$settings" ] && grep -q 'impeccable' "$settings"; }
 }
 
+# The installed skill's own CLI, so the version is whatever the registry pinned
+# and nothing is fetched here.
 install_hook() {
     local proj="$1"
-    log_info "Installing impeccable hook in $proj"
-    # Version pinned for supply-chain safety — keep in lockstep with the
-    # impeccable entry in config/external-skills.conf.
-    ( cd "$proj" && npx --yes impeccable@3.6.1 install )
+    log_info "Turning the impeccable hook on in $proj"
+    ( cd "$proj" && "$IMPECCABLE_BIN" hooks on )
 }
 
 # ── Resolve targets ───────────────────────────────────────
@@ -108,23 +118,23 @@ if [ "$mode" = "list" ]; then
     log_info "── impeccable design hook ──"
     for proj in "${targets[@]}"; do
         if has_hook "$proj"; then
-            log_ok "$(basename "$proj"): hook present"
+            log_ok "$(basename "$proj"): hook on"
         else
-            log_info "$(basename "$proj"): no hook — run 'just impeccable-hooks'"
+            log_info "$(basename "$proj"): hook not on: run 'just impeccable-hooks'"
         fi
     done
     exit 0
 fi
 
-if ! command -v npx >/dev/null 2>&1; then
-    log_warn "npx not on PATH — cannot install. See docs/external-skills.md."
+if [ ! -x "$IMPECCABLE_BIN" ]; then
+    log_warn "impeccable is not installed ($IMPECCABLE_BIN): run 'just skills-install --only impeccable' first."
     exit 0
 fi
 
 # Unattended and not --yes: report only. setup.sh calls this path in CI.
 if [ "$mode" = "prompt" ] && [ ! -t 0 ]; then
     for proj in "${targets[@]}"; do
-        has_hook "$proj" || log_info "$(basename "$proj"): no impeccable hook — run 'just impeccable-hooks'"
+        has_hook "$proj" || log_info "$(basename "$proj"): impeccable hook not on: run 'just impeccable-hooks'"
     done
     exit 0
 fi
@@ -132,19 +142,19 @@ fi
 installed=0
 for proj in "${targets[@]}"; do
     if has_hook "$proj"; then
-        log_ok "$(basename "$proj"): hook already present"
+        log_ok "$(basename "$proj"): hook already on"
         continue
     fi
     if [ "$mode" = "prompt" ]; then
-        printf 'Install the impeccable hook in %s? [y/N] ' "$(basename "$proj")"
+        printf 'Turn the impeccable hook on in %s? [y/N] ' "$(basename "$proj")"
         read -r reply </dev/tty || reply=""
         case "$reply" in [yY]*) ;; *) log_info "skipped $(basename "$proj")"; continue ;; esac
     fi
     if install_hook "$proj"; then
         installed=$((installed + 1))
-        log_ok "$(basename "$proj"): hook installed"
+        log_ok "$(basename "$proj"): hook on"
     else
-        log_warn "$(basename "$proj"): install failed — see the output above"
+        log_warn "$(basename "$proj"): hooks on failed, see the output above"
     fi
 done
 
