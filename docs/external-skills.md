@@ -247,8 +247,13 @@ file that is not UI (`.tsx`, `.jsx`, `.html`, `.css` and the like). The install
 line pins the version, so bump it deliberately (`npm view impeccable version`),
 and turns telemetry off, a per-machine setting in `~/.impeccable/config.json`.
 
+The hook runs the vendor's engine unsandboxed, with the agent's environment and
+network access; its launcher checks downloaded binaries against
+`scripts/engine-checksums.txt`.
+
 Whether the hook fires in a project is that project's setting, in
-`.impeccable/config.json` under `hook.enabled`:
+`.impeccable/config.json` under `hook.enabled`. With no such file it fires: the
+default is on, so `hooks off` is how a repo opts out.
 
 ```bash
 ~/.claude/skills/impeccable/scripts/impeccable hooks on      # in the project root
@@ -258,8 +263,10 @@ Whether the hook fires in a project is that project's setting, in
 
 `hooks on` also removes the per-project entries older versions wrote into
 `.claude/settings.local.json`, which would otherwise run the detector twice.
-Keep `.impeccable/` out of git, in `.gitignore` or `.git/info/exclude`: it holds
-the local consent and a cache as well as the setting.
+`hooks on` also records the local consent in `.impeccable/config.local.json`,
+which with the cache stays out of git. `.impeccable/config.json` is meant to be
+shared: commit it where the team wants the switch in the repo, or exclude the
+whole folder in `.git/info/exclude` to keep the choice per machine.
 
 `just impeccable-hooks` runs `hooks on` across the frontend projects instead of
 one at a time, with the installed skill's own CLI, so it fetches nothing:

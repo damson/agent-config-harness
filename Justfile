@@ -17,7 +17,7 @@ setup:
 check:
     @./bin/check-health.sh
 
-# Install the impeccable design hook into frontend projects (prompts per project).
+# Turn the impeccable design hook on in frontend projects (prompts per project).
 impeccable-hooks *ARGS:
     @./bin/impeccable-hooks.sh {{ARGS}}
 
