@@ -247,8 +247,8 @@ file that is not UI (`.tsx`, `.jsx`, `.html`, `.css` and the like). The install
 line pins the version, so bump it deliberately (`npm view impeccable version`),
 and turns telemetry off, a per-machine setting in `~/.impeccable/config.json`.
 A machine that installed impeccable before this line gets both from
-`./bin/install-external-skills.sh --only impeccable --refresh --yes`, since an
-install without `--refresh` skips a provider already present.
+`just skills-install --only impeccable --refresh --yes`, since an install
+without `--refresh` skips a provider already present.
 
 The hook runs the vendor's engine unsandboxed, with the agent's environment and
 network access; its launcher checks downloaded binaries against
@@ -256,7 +256,8 @@ network access; its launcher checks downloaded binaries against
 
 Whether it fires in a project is that project's setting, and the vendor's CLI
 owns it; this repo keeps no copy of its rules. With no `.impeccable/config.json`
-the hook fires, so `hooks off` is how a repo opts out:
+the hook fires, so `hooks off` is how a repo opts out
+(`IMPECCABLE_HOOK_DISABLED=1` does it for one shell):
 
 ```bash
 ~/.claude/skills/impeccable/scripts/impeccable hooks status  # in the project root
@@ -265,12 +266,13 @@ the hook fires, so `hooks off` is how a repo opts out:
 ```
 
 `hooks on` records the local consent in `.impeccable/config.local.json`, which
-with the cache stays out of git. `.impeccable/config.json` is meant to be
+stays out of git. `.impeccable/config.json` is meant to be
 shared: commit it where the team wants the switch in the repo, or exclude the
 whole folder in `.git/info/exclude` to keep the choice per machine.
 
 **Coming from a version before 4.13**, which wired the hook per project into
-`.claude/settings.local.json`: run `hooks on` once in each of those projects. It
+`.claude/settings.local.json`: run `hooks on` once in each of those projects,
+when the user asks for it there. It
 moves the hook to the user-level settings and removes the project's own entries,
 which would otherwise run the detector twice; `hooks status` then reads
 `wiring .claude: wired`.
