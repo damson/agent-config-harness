@@ -36,10 +36,19 @@ legacy_entry() {
         > "$1/.claude/settings.local.json"
 }
 
-# A stand-in for the impeccable CLI: records where it ran and with what.
+# A stand-in for the impeccable CLI: records where it ran and with what, and on
+# success does what `hooks on` does to the files: drops the local settings entry
+# and writes hook.enabled true to the shared config, leaving config.local.json.
 make_stub() {
     local dir="$1" rc="${2:-0}"
-    printf '#!/bin/sh\npwd >> "%s/calls"\necho "$@" >> "%s/calls"\nexit %s\n' "$dir" "$dir" "$rc" > "$dir/impeccable"
+    cat > "$dir/impeccable" <<EOF
+#!/bin/sh
+pwd >> "$dir/calls"
+echo "\$@" >> "$dir/calls"
+[ "$rc" -eq 0 ] || exit "$rc"
+rm -f .claude/settings.local.json
+mkdir -p .impeccable && printf '{"hook":{"enabled":true}}\\n' > .impeccable/config.json
+EOF
     chmod +x "$dir/impeccable"
 }
 
@@ -125,6 +134,7 @@ make_stub() {
     [ "$status" -eq 0 ]
     [ -z "$calls" ]
     assert_contains "$output" "ci-site: hook duplicated"
+    assert_not_contains "$output" "[y/N]"
 }
 
 @test "impeccable-hooks: rejects a path that is not a directory" {
@@ -169,10 +179,14 @@ make_stub() {
     config "$proj" '{"hook":{"enabled":false}}'
     stub=$(mktemp -d); make_stub "$stub"
     run env IMPECCABLE_CLI="$stub/impeccable" ./bin/impeccable-hooks.sh --yes
+    first_status=$status
     first=$(cat "$stub/calls" 2>/dev/null || true)
     run env IMPECCABLE_CLI="$stub/impeccable" ./bin/impeccable-hooks.sh --yes "$proj"
+    second_status=$status
     second=$(cat "$stub/calls" 2>/dev/null || true)
     rm -rf "$stub"
+    [ "$first_status" -eq 0 ]
+    [ "$second_status" -eq 0 ]
     [ -z "$first" ]
     assert_contains "$second" "opted-out"
 }
@@ -195,4 +209,69 @@ make_stub() {
     run env IMPECCABLE_CLI=/nope/impeccable ./bin/impeccable-hooks.sh --yes "$proj"
     [ "$status" -eq 0 ]
     assert_contains "$output" "skills-install --only impeccable"
+}
+
+@test "impeccable-hooks: a permission naming impeccable is not a duplicated hook" {
+    local proj
+    proj=$(make_frontend_project "perm-site")
+    mkdir -p "$proj/.claude"
+    printf '{"permissions":{"allow":["Bash(impeccable:*)"]}}\n' > "$proj/.claude/settings.local.json"
+    run ./bin/impeccable-hooks.sh --list
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "perm-site: hook on"
+}
+
+@test "impeccable-hooks: config.local.json overrides config.json" {
+    local proj
+    proj=$(make_frontend_project "local-off")
+    config "$proj" '{"hook":{"enabled":true}}'
+    printf '{"hook":{"enabled":false}}\n' > "$proj/.impeccable/config.local.json"
+    run ./bin/impeccable-hooks.sh --list
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "local-off: hook off"
+}
+
+@test "impeccable-hooks: --yes leaves an explicit off alone even beside a leftover entry" {
+    local proj stub
+    proj=$(make_frontend_project "off-and-legacy")
+    config "$proj" '{"hook":{"enabled":false}}'
+    legacy_entry "$proj"
+    stub=$(mktemp -d); make_stub "$stub"
+    run env IMPECCABLE_CLI="$stub/impeccable" ./bin/impeccable-hooks.sh --yes
+    calls=$(cat "$stub/calls" 2>/dev/null || true)
+    rm -rf "$stub"
+    [ "$status" -eq 0 ]
+    [ -z "$calls" ]
+    assert_contains "$output" "off-and-legacy: hook off"
+}
+
+@test "impeccable-hooks: a project still off after hooks on is reported, not called on" {
+    local proj stub
+    proj=$(make_frontend_project "stuck-off")
+    mkdir -p "$proj/.impeccable"
+    printf '{"hook":{"enabled":false}}\n' > "$proj/.impeccable/config.local.json"
+    stub=$(mktemp -d); make_stub "$stub"
+    run env IMPECCABLE_CLI="$stub/impeccable" ./bin/impeccable-hooks.sh --yes "$proj"
+    rm -rf "$stub"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "stuck-off: still hook off"
+    assert_not_contains "$output" "stuck-off: hook on"
+}
+
+@test "impeccable-hooks: a failing config reader is reported, and the loop goes on" {
+    local bad good stub shim
+    bad=$(make_frontend_project "a-bad-reader")
+    good=$(make_frontend_project "b-good-site")
+    legacy_entry "$bad"; legacy_entry "$good"
+    stub=$(mktemp -d); make_stub "$stub"
+    shim=$(mktemp -d)
+    # python3 fails only for the first project, as a crash would.
+    printf '#!/bin/sh\ncase "$*" in *a-bad-reader*) exit 127 ;; esac\nexec "%s" "$@"\n' "$(command -v python3)" > "$shim/python3"
+    chmod +x "$shim/python3"
+    run env PATH="$shim:$PATH" IMPECCABLE_CLI="$stub/impeccable" ./bin/impeccable-hooks.sh --yes
+    calls=$(cat "$stub/calls" 2>/dev/null || true)
+    rm -rf "$stub" "$shim"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "a-bad-reader: unreadable"
+    assert_contains "$calls" "b-good-site"
 }

@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
         --list)   mode="list" ;;
         --yes|-y) mode="yes" ;;
         --help|-h)
-            sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+            sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         -*) log_error "Unknown argument: $1 (try --help)" ;;
@@ -82,37 +82,74 @@ discover_projects() {
 # Not IMPECCABLE_BIN: the vendor launcher reads that name as its engine path.
 IMPECCABLE_CLI="${IMPECCABLE_CLI:-$HOME/.claude/skills/impeccable/scripts/impeccable}"
 
-# on | off | duplicated | unreadable. The hook fires by default, so a project with
-# no config is on; off is only an explicit hook.enabled false. Duplicated is an
-# entry an older version wrote into the local settings, which runs the detector
-# a second time next to the user-level hook. -I keeps a json.py in the caller's
-# directory from loading.
-hook_state() {
-    local proj="$1" cfg="$1/.impeccable/config.json" local_settings="$1/.claude/settings.local.json"
-    if [ -f "$local_settings" ] && grep -q 'impeccable' "$local_settings"; then
-        echo duplicated
-    elif [ -f "$cfg" ]; then
-        python3 -I -c 'import json,sys
-try: e=json.load(open(sys.argv[1])).get("hook",{}).get("enabled")
-except Exception: print("unreadable"); sys.exit()
-print("off" if e is False else "on")' "$cfg"
-    else
-        echo on
-    fi
+# on | off | duplicated | unreadable, read the way the vendor reads it: the
+# hook fires by default, config.local.json overrides config.json, and off is
+# only an explicit hook.enabled false. Off wins over a leftover entry, since a
+# disabled hook does nothing however many entries call it. Duplicated is an
+# entry an older version wrote into .claude/settings.local.json, which runs the
+# detector a second time next to the user-level hook; only a hook command
+# counts, never a permission that happens to name impeccable. -I keeps a
+# json.py in the caller's directory from loading.
+hook_probe() {
+    python3 -I - "$@" <<'PY'
+import json, os, sys
+
+def load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+def runs_impeccable(path):
+    try:
+        settings = load(path)
+    except Exception:
+        return False
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    for groups in (hooks or {}).values() if isinstance(hooks, dict) else []:
+        for group in groups if isinstance(groups, list) else []:
+            entries = group.get("hooks") if isinstance(group, dict) else None
+            for entry in entries if isinstance(entries, list) else []:
+                if isinstance(entry, dict) and "impeccable" in str(entry.get("command", "")):
+                    return True
+    return False
+
+def enabled(config):
+    hook = config.get("hook") if isinstance(config, dict) else None
+    return hook.get("enabled") if isinstance(hook, dict) else None
+
+mode, project = sys.argv[1], sys.argv[2]
+if mode == "shared":
+    print("yes" if runs_impeccable(os.path.join(project, ".claude/settings.json")) else "no")
+    sys.exit()
+try:
+    local = enabled(load(os.path.join(project, ".impeccable/config.local.json")))
+    shared = enabled(load(os.path.join(project, ".impeccable/config.json")))
+except Exception:
+    print("unreadable")
+    sys.exit()
+if (local if local is not None else shared) is False:
+    print("off")
+elif runs_impeccable(os.path.join(project, ".claude/settings.local.json")):
+    print("duplicated")
+else:
+    print("on")
+PY
 }
+
+hook_state() { hook_probe state "$1"; }
 
 # A committed .claude/settings.json entry runs the detector twice too, and
 # `hooks on` leaves team-shared settings alone, so it can only be reported.
-shared_entry() {
-    [ -f "$1/.claude/settings.json" ] && grep -q 'impeccable' "$1/.claude/settings.json"
-}
+shared_entry() { [ "$(hook_probe shared "$1")" = yes ]; }
 
 describe() {
     case "$1" in
         on)         echo "hook on" ;;
-        off)        echo "hook off (hook.enabled is false in .impeccable/config.json)" ;;
+        off)        echo "hook off (hook.enabled is false in .impeccable/config.json or config.local.json)" ;;
         duplicated) echo "hook duplicated by a per-project entry in .claude/settings.local.json" ;;
-        *)          echo "unreadable .impeccable/config.json" ;;
+        *)          echo "unreadable .impeccable/config.json or config.local.json" ;;
     esac
 }
 
@@ -134,6 +171,8 @@ install_hook() {
     log_info "Running 'impeccable hooks on' in $proj"
     ( cd "$proj" && "$IMPECCABLE_CLI" hooks on )
 }
+
+require python3 "your system package manager (it reads each project's impeccable config)"
 
 # ── Resolve targets ───────────────────────────────────────
 targets=()
@@ -167,7 +206,7 @@ report() {
 if [ "$mode" = "list" ]; then
     log_info "── impeccable design hook ──"
     for proj in "${targets[@]}"; do
-        report "$proj" "$(hook_state "$proj")"
+        report "$proj" "$(hook_state "$proj" || echo unreadable)"
     done
     exit 0
 fi
@@ -177,10 +216,10 @@ if [ ! -x "$IMPECCABLE_CLI" ]; then
     exit 0
 fi
 
-# Unattended and not --yes: report only. setup.sh calls this path in CI.
+# Unattended and not --yes: report only, so a script or CI run changes nothing.
 if [ "$mode" = "prompt" ] && [ ! -t 0 ]; then
     for proj in "${targets[@]}"; do
-        state=$(hook_state "$proj")
+        state=$(hook_state "$proj" || echo unreadable)
         needs_action "$state" && log_info "$(basename "$proj"): $(describe "$state"): run 'just impeccable-hooks'"
     done
     exit 0
@@ -188,7 +227,7 @@ fi
 
 installed=0
 for proj in "${targets[@]}"; do
-    state=$(hook_state "$proj")
+    state=$(hook_state "$proj" || echo unreadable)
     if ! needs_action "$state"; then
         report "$proj" "$state"
         continue
@@ -201,7 +240,14 @@ for proj in "${targets[@]}"; do
     fi
     if install_hook "$proj"; then
         installed=$((installed + 1))
-        log_ok "$(basename "$proj"): hook on"
+        # Read it back: hooks on keeps a config.local.json enabled:false, so a
+        # project can stay off after a successful run.
+        state=$(hook_state "$proj" || echo unreadable)
+        if [ "$state" = on ]; then
+            log_ok "$(basename "$proj"): hook on"
+        else
+            log_warn "$(basename "$proj"): still $(describe "$state")"
+        fi
     else
         log_warn "$(basename "$proj"): hooks on failed, see the output above"
     fi
