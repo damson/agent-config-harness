@@ -268,13 +268,16 @@ which with the cache stays out of git. `.impeccable/config.json` is meant to be
 shared: commit it where the team wants the switch in the repo, or exclude the
 whole folder in `.git/info/exclude` to keep the choice per machine.
 
-`just impeccable-hooks` runs `hooks on` across the frontend projects instead of
-one at a time, with the installed skill's own CLI, so it fetches nothing:
+`just impeccable-hooks` checks the frontend projects in one pass, with the
+installed skill's own CLI rather than a fresh `npx` fetch; that CLI still
+downloads its engine on first use. It repairs a project whose old per-project
+entry duplicates the hook, and turns an explicit `off` back on only in a
+project you name:
 
 ```bash
-just impeccable-hooks --list     # which frontend projects have the hook on
-just impeccable-hooks            # prompt per project, turn it on where it is not
-just impeccable-hooks <path>     # just this one
+just impeccable-hooks --list     # each project's state: on, off, duplicated
+just impeccable-hooks            # prompt per project that needs a repair
+just impeccable-hooks <path>     # just this one, turning an explicit off back on
 ```
 
 "Frontend project" is not a hardcoded list. A domain qualifies when **its own
