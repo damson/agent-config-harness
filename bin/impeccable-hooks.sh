@@ -8,14 +8,17 @@
 # hook.enabled in .impeccable/config.json, which `impeccable hooks on` writes.
 # The same command removes the per-project entries older impeccable versions
 # wrote into .claude/settings.local.json, which would run the detector twice.
+# The hook fires by default where no config says otherwise, so this repairs
+# those duplicates, and turns an explicit `off` back on only in a project named
+# on the command line.
 #
 # Usage:
 #   ./bin/impeccable-hooks.sh                 # every frontend project found (prompts)
 #   ./bin/impeccable-hooks.sh --list          # report status, change nothing
-#   ./bin/impeccable-hooks.sh --yes           # turn the hook on without prompting
+#   ./bin/impeccable-hooks.sh --yes           # repair duplicated hooks without prompting
 #   ./bin/impeccable-hooks.sh <path> [<path>] # only these projects
 #
-# IMPECCABLE_BIN overrides the CLI, default the installed skill's launcher.
+# IMPECCABLE_CLI overrides the CLI, default the installed skill's launcher.
 #
 # "Frontend project" is not hardcoded: a domain counts when its own guide tells
 # the reader to use impeccable, and projects are its workspace folders under
@@ -76,28 +79,67 @@ discover_projects() {
     done < <(frontend_domains)
 }
 
-IMPECCABLE_BIN="${IMPECCABLE_BIN:-$HOME/.claude/skills/impeccable/scripts/impeccable}"
+# Not IMPECCABLE_BIN: the vendor launcher reads that name as its engine path.
+IMPECCABLE_CLI="${IMPECCABLE_CLI:-$HOME/.claude/skills/impeccable/scripts/impeccable}"
 
-# On means hook.enabled is true in the project's config, and no entry an older
-# version wrote is left in the local settings to run the detector a second time.
-has_hook() {
-    local cfg="$1/.impeccable/config.json" settings="$1/.claude/settings.local.json"
-    [ -f "$cfg" ] || return 1
-    python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("hook",{}).get("enabled") is True else 1)' "$cfg" 2>/dev/null || return 1
-    ! { [ -f "$settings" ] && grep -q 'impeccable' "$settings"; }
+# on | off | duplicated | unreadable. The hook fires by default, so a project with
+# no config is on; off is only an explicit hook.enabled false. Duplicated is an
+# entry an older version wrote into the local settings, which runs the detector
+# a second time next to the user-level hook. -I keeps a json.py in the caller's
+# directory from loading.
+hook_state() {
+    local proj="$1" cfg="$1/.impeccable/config.json" local_settings="$1/.claude/settings.local.json"
+    if [ -f "$local_settings" ] && grep -q 'impeccable' "$local_settings"; then
+        echo duplicated
+    elif [ -f "$cfg" ]; then
+        python3 -I -c 'import json,sys
+try: e=json.load(open(sys.argv[1])).get("hook",{}).get("enabled")
+except Exception: print("unreadable"); sys.exit()
+print("off" if e is False else "on")' "$cfg"
+    else
+        echo on
+    fi
 }
 
-# The installed skill's own CLI, so the version is whatever the registry pinned
-# and nothing is fetched here.
+# A committed .claude/settings.json entry runs the detector twice too, and
+# `hooks on` leaves team-shared settings alone, so it can only be reported.
+shared_entry() {
+    [ -f "$1/.claude/settings.json" ] && grep -q 'impeccable' "$1/.claude/settings.json"
+}
+
+describe() {
+    case "$1" in
+        on)         echo "hook on" ;;
+        off)        echo "hook off (hook.enabled is false in .impeccable/config.json)" ;;
+        duplicated) echo "hook duplicated by a per-project entry in .claude/settings.local.json" ;;
+        *)          echo "unreadable .impeccable/config.json" ;;
+    esac
+}
+
+# Duplicated is always repaired. Off is the project's own choice, so it is
+# turned on only in a project named on the command line.
+needs_action() {
+    case "$1" in
+        duplicated) return 0 ;;
+        off)        [ "$explicit" -eq 1 ] ;;
+        *)          return 1 ;;
+    esac
+}
+
+# The installed skill's own CLI, so the version is whatever the registry
+# pinned. It may still download its engine on first use, checked against the
+# checksums the skill ships.
 install_hook() {
     local proj="$1"
-    log_info "Turning the impeccable hook on in $proj"
-    ( cd "$proj" && "$IMPECCABLE_BIN" hooks on )
+    log_info "Running 'impeccable hooks on' in $proj"
+    ( cd "$proj" && "$IMPECCABLE_CLI" hooks on )
 }
 
 # ── Resolve targets ───────────────────────────────────────
 targets=()
+explicit=0
 if [ "${#paths[@]}" -gt 0 ]; then
+    explicit=1
     for p in "${paths[@]}"; do
         [ -d "$p" ] || log_error "Not a directory: $p"
         targets+=("$(cd "$p" && pwd)")
@@ -113,40 +155,47 @@ if [ "${#targets[@]}" -eq 0 ]; then
     exit 0
 fi
 
+report() {
+    local proj="$1" state="$2" name
+    name=$(basename "$proj")
+    if [ "$state" = on ]; then log_ok "$name: $(describe "$state")"; else log_info "$name: $(describe "$state")"; fi
+    shared_entry "$proj" && log_warn "$name: .claude/settings.json (committed) also runs the impeccable hook; remove it there"
+    return 0
+}
+
 # ── --list ────────────────────────────────────────────────
 if [ "$mode" = "list" ]; then
     log_info "── impeccable design hook ──"
     for proj in "${targets[@]}"; do
-        if has_hook "$proj"; then
-            log_ok "$(basename "$proj"): hook on"
-        else
-            log_info "$(basename "$proj"): hook not on: run 'just impeccable-hooks'"
-        fi
+        report "$proj" "$(hook_state "$proj")"
     done
     exit 0
 fi
 
-if [ ! -x "$IMPECCABLE_BIN" ]; then
-    log_warn "impeccable is not installed ($IMPECCABLE_BIN): run 'just skills-install --only impeccable' first."
+if [ ! -x "$IMPECCABLE_CLI" ]; then
+    log_warn "impeccable is not installed ($IMPECCABLE_CLI): run 'just skills-install --only impeccable' first."
     exit 0
 fi
 
 # Unattended and not --yes: report only. setup.sh calls this path in CI.
 if [ "$mode" = "prompt" ] && [ ! -t 0 ]; then
     for proj in "${targets[@]}"; do
-        has_hook "$proj" || log_info "$(basename "$proj"): impeccable hook not on: run 'just impeccable-hooks'"
+        state=$(hook_state "$proj")
+        needs_action "$state" && log_info "$(basename "$proj"): $(describe "$state"): run 'just impeccable-hooks'"
     done
     exit 0
 fi
 
 installed=0
 for proj in "${targets[@]}"; do
-    if has_hook "$proj"; then
-        log_ok "$(basename "$proj"): hook already on"
+    state=$(hook_state "$proj")
+    if ! needs_action "$state"; then
+        report "$proj" "$state"
         continue
     fi
     if [ "$mode" = "prompt" ]; then
-        printf 'Turn the impeccable hook on in %s? [y/N] ' "$(basename "$proj")"
+        printf "%s: %s. Run 'impeccable hooks on' there? It writes .impeccable/config.json and records your consent. [y/N] " \
+            "$(basename "$proj")" "$(describe "$state")"
         read -r reply </dev/tty || reply=""
         case "$reply" in [yY]*) ;; *) log_info "skipped $(basename "$proj")"; continue ;; esac
     fi
@@ -159,7 +208,7 @@ for proj in "${targets[@]}"; do
 done
 
 if [ "$installed" -gt 0 ]; then
-    log_info "Run '/impeccable init' once inside a session in each project — it writes the"
+    log_info "Run '/impeccable init' once inside a session in each project: it writes the"
     log_info "PRODUCT.md and DESIGN.md brief the skill reads on every later run, and it is a"
     log_info "slash command, so it cannot be scripted from here."
 fi
