@@ -205,7 +205,7 @@ want one, and there is no escape.
 A filled-in line, for the shape of each field:
 
 ```
-impeccable = npx :: ~/.claude/skills/impeccable :: npx --yes impeccable@latest install --global --yes :: https://impeccable.style
+impeccable = npx :: ~/.claude/skills/impeccable :: npx --yes impeccable@4.13.16 install --global --yes && ~/.claude/skills/impeccable/scripts/impeccable telemetry off :: https://impeccable.style
 ```
 
 | Field | Meaning |
@@ -219,8 +219,8 @@ impeccable = npx :: ~/.claude/skills/impeccable :: npx --yes impeccable@latest i
 Prove the line works before committing it. Closing stdin is the check: an
 installer that wants input fails here instead of hanging on someone else's
 machine, which is the one failure the registry hides until it reaches them.
-`--help` is not a safe way to probe first: `npx impeccable install --help` runs
-the install rather than printing usage. Probe in a scratch directory.
+`--help` is not a safe way to probe first, since an installer can act on it
+rather than print usage. Probe in a scratch directory.
 
 ```bash
 ./bin/install-external-skills.sh --only <id> --yes </dev/null
@@ -240,23 +240,33 @@ real directories beside them (`find ~/.claude/skills -maxdepth 1 -type d`).
 
 ## The impeccable design hook
 
-Installing the impeccable *skill* is global. Its *design detector hook* is not:
-it is wired per project, and for Claude Code it lands in
-`.claude/settings.local.json`, which is gitignored by design. Run this once in
-each website project, on each machine:
+The skill and its *design detector hook* both install once per machine. The
+registry's install wires the hook into `~/.claude/settings.json`, where it runs
+after every Edit and Write and at Stop in every repo, and says nothing for a
+file that is not UI (`.tsx`, `.jsx`, `.html`, `.css` and the like). The install
+line pins the version, so bump it deliberately (`npm view impeccable version`),
+and turns telemetry off, a per-machine setting in `~/.impeccable/config.json`.
+
+Whether the hook fires in a project is that project's setting, in
+`.impeccable/config.json` under `hook.enabled`:
 
 ```bash
-npx impeccable install     # in the project root
+~/.claude/skills/impeccable/scripts/impeccable hooks on      # in the project root
+~/.claude/skills/impeccable/scripts/impeccable hooks off
+~/.claude/skills/impeccable/scripts/impeccable hooks status  # "wiring .claude: wired"
 ```
 
-A teammate who clones that project has the skill but no hook until they run it
-too. `workspace/web-react/CLAUDE.md` carries this as a working rule.
+`hooks on` also removes the per-project entries older versions wrote into
+`.claude/settings.local.json`, which would otherwise run the detector twice.
+Keep `.impeccable/` out of git, in `.gitignore` or `.git/info/exclude`: it holds
+the local consent and a cache as well as the setting.
 
-`just impeccable-hooks` does this across projects instead of one at a time:
+`just impeccable-hooks` runs `hooks on` across the frontend projects instead of
+one at a time, with the installed skill's own CLI, so it fetches nothing:
 
 ```bash
-just impeccable-hooks --list     # which frontend projects have the hook
-just impeccable-hooks            # prompt per project, install the missing ones
+just impeccable-hooks --list     # which frontend projects have the hook on
+just impeccable-hooks            # prompt per project, turn it on where it is not
 just impeccable-hooks <path>     # just this one
 ```
 
@@ -265,10 +275,9 @@ just impeccable-hooks <path>     # just this one
 `~/<workspace-path>` for each path the domain registers. Adding the rule to another
 domain's guide brings that domain in with no change here.
 
-The recipe never installs unattended: with no TTY and no `--yes` it reports and exits,
-so `just setup` and CI stay side-effect-free.
+The recipe never changes anything unattended: with no TTY and no `--yes` it reports
+and exits, so `just setup` and CI stay side-effect-free.
 
 `/impeccable init` still has to be run once per project **inside a session**; it is a
 slash command and writes the `PRODUCT.md` / `DESIGN.md` brief, so it cannot be
-scripted from here. The recipe says so after installing.
-
+scripted from here. The recipe says so after turning the hook on.

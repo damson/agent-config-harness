@@ -15,7 +15,7 @@ Preferences for React / Next.js work that differ from what you'd pick by default
 
 - Invoke the `impeccable` skill before building or restyling a surface. Prefer it over the `frontend-design` plugin skill here. Don't run both on the same task.
 - `/impeccable init` writes the `PRODUCT.md` and `DESIGN.md` brief the skill reads on every later run. Once per project, not per feature.
-- Its design detector hook is per project *and* per machine: `npx impeccable install` writes it to the gitignored `.claude/settings.local.json`, so a teammate's clone has no hook until they run it too.
+- Its design detector hook installs once per machine with the skill; whether it fires in a project is that project's `hooks on` or `hooks off` (`~/.claude/skills/impeccable/scripts/impeccable hooks on`), kept in the git-excluded `.impeccable/` folder.
 
 ## Testing
 
