@@ -246,6 +246,9 @@ after every Edit and Write and at Stop in every repo, and says nothing for a
 file that is not UI (`.tsx`, `.jsx`, `.html`, `.css` and the like). The install
 line pins the version, so bump it deliberately (`npm view impeccable version`),
 and turns telemetry off, a per-machine setting in `~/.impeccable/config.json`.
+A machine that installed impeccable before this line gets both from
+`just skills-refresh --only impeccable --yes`, since a plain install skips a
+provider already present.
 
 The hook runs the vendor's engine unsandboxed, with the agent's environment and
 network access; its launcher checks downloaded binaries against
@@ -286,7 +289,7 @@ just impeccable-hooks <path>     # just this one, turning an explicit off back o
 domain's guide brings that domain in with no change here.
 
 The recipe never changes anything unattended: with no TTY and no `--yes` it reports
-and exits, so `just setup` and CI stay side-effect-free.
+and exits.
 
 `/impeccable init` still has to be run once per project **inside a session**; it is a
 slash command and writes the `PRODUCT.md` / `DESIGN.md` brief, so it cannot be
