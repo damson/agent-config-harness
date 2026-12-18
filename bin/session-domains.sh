@@ -16,7 +16,7 @@
 # Usage (wired by setup.sh into ~/.claude/settings.json):
 #   AGENT_CONFIG_ROOT=<config repo> session-domains.sh < hook-payload.json
 
-set -uo pipefail
+set -euo pipefail
 trap 'exit 0' ERR
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 0
