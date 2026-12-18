@@ -205,7 +205,7 @@ want one, and there is no escape.
 A filled-in line, for the shape of each field:
 
 ```
-impeccable = npx :: ~/.claude/skills/impeccable :: npx --yes impeccable@latest install --global --yes :: https://impeccable.style
+impeccable = npx :: ~/.claude/skills/impeccable :: npx --yes impeccable@4.13.16 install --global --yes && ~/.claude/skills/impeccable/scripts/impeccable telemetry off :: https://impeccable.style
 ```
 
 | Field | Meaning |
@@ -219,8 +219,8 @@ impeccable = npx :: ~/.claude/skills/impeccable :: npx --yes impeccable@latest i
 Prove the line works before committing it. Closing stdin is the check: an
 installer that wants input fails here instead of hanging on someone else's
 machine, which is the one failure the registry hides until it reaches them.
-`--help` is not a safe way to probe first: `npx impeccable install --help` runs
-the install rather than printing usage. Probe in a scratch directory.
+`--help` is not a safe way to probe first, since an installer can act on it
+rather than print usage. Probe in a scratch directory.
 
 ```bash
 ./bin/install-external-skills.sh --only <id> --yes </dev/null
@@ -240,35 +240,43 @@ real directories beside them (`find ~/.claude/skills -maxdepth 1 -type d`).
 
 ## The impeccable design hook
 
-Installing the impeccable *skill* is global. Its *design detector hook* is not:
-it is wired per project, and for Claude Code it lands in
-`.claude/settings.local.json`, which is gitignored by design. Run this once in
-each website project, on each machine:
+The skill and its *design detector hook* both install once per machine. The
+registry's install wires the hook into `~/.claude/settings.json`, where it runs
+after every Edit and Write and at Stop in every repo, and says nothing for a
+file that is not UI (`.tsx`, `.jsx`, `.html`, `.css` and the like). The install
+line pins the version, so bump it deliberately (`npm view impeccable version`),
+and turns telemetry off, a per-machine setting in `~/.impeccable/config.json`.
+A machine that installed impeccable before this line gets both from
+`just skills-install --only impeccable --refresh --yes`, since an install
+without `--refresh` skips a provider already present.
+
+The hook runs the vendor's engine unsandboxed, with the agent's environment and
+network access; its launcher checks downloaded binaries against
+`scripts/engine-checksums.txt`.
+
+Whether it fires in a project is that project's setting, and the vendor's CLI
+owns it; this repo keeps no copy of its rules. With no `.impeccable/config.json`
+the hook fires, so `hooks off` is how a repo opts out
+(`IMPECCABLE_HOOK_DISABLED=1` does it for one shell):
 
 ```bash
-npx impeccable install     # in the project root
+~/.claude/skills/impeccable/scripts/impeccable hooks status  # in the project root
+~/.claude/skills/impeccable/scripts/impeccable hooks on
+~/.claude/skills/impeccable/scripts/impeccable hooks off
 ```
 
-A teammate who clones that project has the skill but no hook until they run it
-too. `workspace/web-react/CLAUDE.md` carries this as a working rule.
+`hooks on` records the local consent in `.impeccable/config.local.json`, which
+stays out of git. `.impeccable/config.json` is meant to be
+shared: commit it where the team wants the switch in the repo, or exclude the
+whole folder in `.git/info/exclude` to keep the choice per machine.
 
-`just impeccable-hooks` does this across projects instead of one at a time:
-
-```bash
-just impeccable-hooks --list     # which frontend projects have the hook
-just impeccable-hooks            # prompt per project, install the missing ones
-just impeccable-hooks <path>     # just this one
-```
-
-"Frontend project" is not a hardcoded list. A domain qualifies when **its own
-`CLAUDE.md` mentions impeccable**, and its projects are the git repos directly under
-`~/<workspace-path>` for each path the domain registers. Adding the rule to another
-domain's guide brings that domain in with no change here.
-
-The recipe never installs unattended: with no TTY and no `--yes` it reports and exits,
-so `just setup` and CI stay side-effect-free.
+**Coming from a version before 4.13**, which wired the hook per project into
+`.claude/settings.local.json`: run `hooks on` once in each of those projects,
+when the user asks for it there. It
+moves the hook to the user-level settings and removes the project's own entries,
+which would otherwise run the detector twice; `hooks status` then reads
+`wiring .claude: wired`.
 
 `/impeccable init` still has to be run once per project **inside a session**; it is a
 slash command and writes the `PRODUCT.md` / `DESIGN.md` brief, so it cannot be
-scripted from here. The recipe says so after installing.
-
+scripted from here.
