@@ -182,6 +182,72 @@ only honours `closes #N` on a merge into the **default** branch. Every closing
 keyword written on a PR into `develop` does nothing until the next promotion, so
 a long gap leaves fixed issues sitting open; five of them, at the last count.
 
+### After the release: tag it, publish it, and move `v1`
+
+Nothing in this repo tags a release. No workflow creates the tag, the GitHub
+Release or the floating `v1`, so a merged promotion ships to nobody until three
+manual steps run, and each one is invisible from the step before it.
+
+1. **Tag the promotion commit and push the tag.** Semver, not CalVer here.
+2. **Publish a GitHub Release for that tag.** The tag alone is not enough, and
+   the thing that proves it is `bin/bump-gate-pin.sh`: it resolves its target
+   from the latest *published Release*, not the newest tag. A pushed tag with no
+   Release leaves a dispatched run reporting "the gate already runs <previous
+   version>. Nothing to do", which reads as the pin being current. Publishing
+   ANY Release pins the gate to its tag, a prerelease included, because the
+   release trigger takes `github.event.release.tag_name` whatever it is
+   (`gate-pin.yml:114`), so do not publish a prerelease you would not want the
+   gate grading against.
+3. **Move the floating `v1`**, which `README.md` tells consumers to pin, and
+   only for the newest published, non-prerelease `v1.x.y`. A `v2.0.0`, a
+   prerelease tag, and a backport that is older than a `v1.x.y` already out all
+   leave it where it is, or a consumer pinned at `@v1` is handed a major bump, a
+   release candidate, or a version older than the one they had. "Prerelease" is
+   GitHub's flag, not the tag's spelling: a plain `v1.5.0` published with that
+   flag set is still one.
+
+   Point it at the commit the release's own tag resolves to, never at a
+   promotion commit read from elsewhere, because a tag that moved after the
+   promotion makes those two different and `v1` would then carry code the
+   release does not:
+
+   ```bash
+   rel=v1.8.0                                     # the tag being released
+   git tag -f v1 "$(git rev-parse "${rel}^{commit}")" && git push --force origin v1
+   ```
+
+   A maintainer runs this by hand. An agent does not move a floating tag or
+   dispatch a release workflow on its own, whatever this file appears to permit.
+
+   It is a lightweight tag, and nothing moves it for you. Read where it points
+   with `git ls-remote --tags origin v1`, never with a local `git tag` listing:
+   `git fetch --tags` does not update a tag that already exists locally, so the
+   local ref can sit releases behind the remote and make a current tag look
+   abandoned.
+
+**Do not reach for a manual `Gate pin` dispatch first.** The workflow fires on
+the promotion push, on `release: published`, on a Monday cron and on dispatch,
+and the release run is the one that bumps the pin.
+
+The push run is not a verdict on the pin. It resolves the promoted commit, finds
+nothing tagging it yet, logs "Nothing tags <sha> yet, so there is no release to
+pin to" and exits green having changed nothing
+(`bin/bump-gate-pin.sh:82-88`). That is a different state from "the pin is
+already current", and the script separates the two on purpose: the comment at
+its lines 64-69 records that reporting them as one thing is what made this
+trigger a no-op on every release it was meant to act on.
+
+**Any run that finds the pin stale force-pushes `chore/gate-pin-<tag>` before it
+looks for an open pull request** (`gate-pin.yml:152`, then `:157`), so a commit
+made onto an open pin PR is lost to the next run of any trigger, review fixes
+included. Checking for the PR first does not prevent that; finishing or closing
+it does.
+
+Dispatch by hand only when the release run failed before opening a pin PR, which
+is usually the token preflight, and only once it has finished: `concurrency:
+gate-pin` with `cancel-in-progress: false` queues a dispatch behind the release
+run, and it force-pushes over the PR that run just opened.
+
 ### After the release: bring `main` back
 
 Promotion is one-directional, so the merge commit it creates on `main` never
