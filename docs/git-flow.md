@@ -182,6 +182,33 @@ only honours `closes #N` on a merge into the **default** branch. Every closing
 keyword written on a PR into `develop` does nothing until the next promotion, so
 a long gap leaves fixed issues sitting open; five of them, at the last count.
 
+### After the release: tag it, publish it, and move `v1`
+
+Nothing in this repo tags a release. No workflow creates the tag, the GitHub
+Release or the floating `v1`, so a merged promotion ships to nobody until three
+manual steps run, and each one is invisible from the step before it.
+
+1. **Tag the promotion commit and push the tag.** Semver, not CalVer here.
+2. **Publish a GitHub Release for that tag.** The tag alone is not enough, and
+   the thing that proves it is `bin/bump-gate-pin.sh`: it resolves its target
+   from the latest *published Release*, not the newest tag. A pushed tag with no
+   Release leaves the gate reporting "the gate already runs <previous version>.
+   Nothing to do", which reads as the pin being current.
+3. **Move the floating `v1`**, which `README.md` tells consumers to pin:
+
+   ```bash
+   git tag -f v1 "<promotion-commit>" && git push --force origin v1
+   ```
+
+   It is a lightweight tag, and nothing moves it for you. Read where it points
+   with `git ls-remote --tags origin v1`, never with a local `git tag` listing:
+   `git fetch --tags` does not update a tag that already exists locally, so the
+   local ref can sit releases behind the remote and make a current tag look
+   abandoned.
+
+Only after step 2 does a `Gate pin` run have anything to do, so dispatch it
+after publishing rather than before.
+
 ### After the release: bring `main` back
 
 Promotion is one-directional, so the merge commit it creates on `main` never
