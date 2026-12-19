@@ -419,6 +419,11 @@ detect_domain() {
 # (app/build.gradle.kts) and a monorepo's packages (apps/web/package.json)
 # without walking the whole tree; dependency, build and VCS folders are pruned,
 # and a file of a megabyte or more is never read: no manifest is that large.
+# That size cap only holds while every record awk reads is a path the walk
+# emitted, which is what the `root` test below enforces: `find -print` ends
+# each path with a newline, so a newline INSIDE a name arrives as two records,
+# and the second is a bare name awk would open relative to the process's own
+# directory rather than this one.
 # One walk and one awk pass serve every signal: a hook runs this at every
 # session start, so it must not fork per signal.
 list_matching_domains() {
@@ -426,7 +431,7 @@ list_matching_domains() {
     [ -f "$DOMAIN_SIGNALS_CONF" ] || return 0
     find "$dir" -maxdepth 3 \( -name node_modules -o -name .git -o -name build \
         -o -name dist -o -name .gradle \) -prune -o -type f -size -1024k -print 2>/dev/null |
-    awk -v conf="$DOMAIN_SIGNALS_CONF" '
+    AGENT_SIGNALS_ROOT="$dir" awk -v conf="$DOMAIN_SIGNALS_CONF" '
         # kcov-ignore-start
         function trim(t) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", t); return t }
         function glob2re(g,   i, c, r) {
@@ -448,6 +453,9 @@ list_matching_domains() {
             return found
         }
         BEGIN {
+            # Through the environment, not -v, which would expand a backslash
+            # in the path and leave every record failing the test below.
+            root = ENVIRON["AGENT_SIGNALS_ROOT"]
             n = 0; nd = 0
             while ((getline row < conf) > 0) {
                 if (row ~ /^[[:space:]]*#/ || row ~ /^[[:space:]]*$/) continue
@@ -467,6 +475,10 @@ list_matching_domains() {
             close(conf)
         }
         {
+            # Only a path the walk emitted, so a fragment left by a newline in
+            # a name cannot be opened: it carries no directory part, since a
+            # name holds no "/", and so never starts with the walked root.
+            if (index($0, root) != 1) next
             base = $0; sub(/.*\//, "", base)
             for (m = 1; m <= n; m++) {
                 if (sd[m] in hit) continue

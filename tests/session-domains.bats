@@ -29,6 +29,34 @@ make_project() {
     printf '%s' "$dir"
 }
 
+# Call the matcher directly, from a working directory of our own, because the
+# defect it guards is a record read relative to the process rather than to the
+# directory being walked.
+signals_from() {
+    local cwd="$1" dir="$2"
+    run bash -c "cd '$cwd' && export AGENT_CONFIG_ROOT='$REPO_ROOT' && . '$REPO_ROOT/lib/common.sh' && list_matching_domains '$dir'"
+}
+
+@test "session-domains: a newline in a filename cannot reach a file outside the walk" {
+    p=$(make_project crafted)
+    printf 'nothing\n' > "$p/$(printf 'x\npackage.json')"
+    mkdir -p "$PROJECTS/elsewhere"
+    printf '{ "dependencies": { "express": "5.0.0" } }\n' > "$PROJECTS/elsewhere/package.json"
+
+    signals_from "$PROJECTS/elsewhere" "$p"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "session-domains: a project whose path holds a backslash is still matched" {
+    p=$(make_project 'back\slash')
+    printf '{ "dependencies": { "express": "5.0.0" } }\n' > "$p/package.json"
+
+    signals_from "$PROJECTS" "$p"
+    [ "$status" -eq 0 ]
+    [ "$output" = backend-node ]
+}
+
 @test "session-domains: an Android build names the mobile domain and its files" {
     p=$(make_project app)
     mkdir -p "$p/app"
