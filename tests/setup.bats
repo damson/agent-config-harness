@@ -10,14 +10,27 @@ setup() {
 }
 
 teardown() {
-    # A test that swaps one of this repo's own tracked files for a fixture
-    # records it in these two, so an aborted or failed test does not leave the
-    # repo changed. A signal that kills bats outright is beyond any restore.
-    if [ -n "${swapped_path:-}" ] && [ -f "${swapped_copy:-}" ]; then
-        rm -f "$swapped_path"
-        cp "$swapped_copy" "$swapped_path"
-    fi
+    # Whatever `swap_tracked` replaced goes back here, so a test that fails
+    # before its own restore cannot leave this repo holding a fixture. A signal
+    # that kills bats outright is beyond any restore.
+    local i
+    for i in ${swapped_paths[@]+"${!swapped_paths[@]}"}; do
+        [ -f "${swapped_copies[$i]}" ] || continue
+        rm -f "${swapped_paths[$i]}"
+        cp "${swapped_copies[$i]}" "${swapped_paths[$i]}"
+    done
     teardown_test_home
+}
+
+# Keep a copy of one of this repo's own tracked files and register it for
+# restoration, so the caller can put a fixture in its place. Only a file in
+# this repo can be a link source, so a test about a symlinked source has no
+# other way to build one.
+swap_tracked() {
+    local p="$1" n=${#swapped_paths[@]}
+    swapped_paths[$n]="$p"
+    swapped_copies[$n]="$BATS_TEST_TMPDIR/swap-$n"
+    cp "$p" "${swapped_copies[$n]}"
 }
 
 @test "setup: creates ~/.claude/CLAUDE.md symlink" {
@@ -370,55 +383,60 @@ teardown() {
     # The source has to be a symlink for this to be reachable, and only a file
     # in this repo can be the source, so the test makes one and puts it back
     # immediately after the run, before it asserts anything.
-    swapped_path="$REPO_ROOT/workspace/mobile/.cursorrules"
-    swapped_copy="$BATS_TEST_TMPDIR/cursorrules.orig"
-    cp "$swapped_path" "$swapped_copy"
-    rm -f "$swapped_path"
-    ln -s CLAUDE.md "$swapped_path"
+    target="$REPO_ROOT/workspace/mobile/.cursorrules"
+    swap_tracked "$target"
+    rm -f "$target"
+    ln -s CLAUDE.md "$target"
     mkdir -p "$HOME/workspace"
     ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile"
 
     run ./bin/setup.sh
     seen_status=$status
-    seen_target=$(readlink "$swapped_path" 2>/dev/null || echo NOT-A-LINK)
+    seen_target=$(readlink "$target" 2>/dev/null || echo NOT-A-LINK)
 
     [ "$seen_status" -eq 0 ]
     [ "$seen_target" = CLAUDE.md ]
 }
 
 @test "setup: an alias folder that links into the repo leaves a symlinked source alone" {
-    # The alias branch takes link_if_free rather than link_file, so it needs
-    # the identity guard of its own. web-react is the domain with an alias.
-    swapped_path="$REPO_ROOT/workspace/web-react/CLAUDE.md"
-    swapped_copy="$BATS_TEST_TMPDIR/web-react-claude.orig"
-    cp "$swapped_path" "$swapped_copy"
-    rm -f "$swapped_path"
-    ln -s ../mobile/CLAUDE.md "$swapped_path"
+    # The alias branch goes through link_if_free, which needs the identity
+    # guard of its own. No shipped domain has both an alias and a registered
+    # file that could be a symlink, so the registry is part of the fixture.
+    conf="$REPO_ROOT/config/domains.conf"
+    swap_tracked "$conf"
+    sed 's|^mobile\( *\)= workspace/mobile |mobile\1= workspace/mobile, workspace/mobile-alias |' \
+        "${swapped_copies[0]}" > "$conf"
+    grep -q 'workspace/mobile-alias' "$conf"
+
+    target="$REPO_ROOT/workspace/mobile/.cursorrules"
+    swap_tracked "$target"
+    rm -f "$target"
+    ln -s CLAUDE.md "$target"
+
     mkdir -p "$HOME/workspace"
-    ln -s "$REPO_ROOT/workspace/web-react" "$HOME/workspace/web"
+    ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile-alias"
 
     run ./bin/setup.sh
     seen_status=$status
-    seen_target=$(readlink "$swapped_path" 2>/dev/null || echo NOT-A-LINK)
+    seen_target=$(readlink "$target" 2>/dev/null || echo NOT-A-LINK)
 
     [ "$seen_status" -eq 0 ]
-    [ "$seen_target" = ../mobile/CLAUDE.md ]
+    [ "$seen_target" = CLAUDE.md ]
 }
 
 @test "setup: says so when one of this repo's own files links outside it" {
-    swapped_path="$REPO_ROOT/workspace/mobile/.cursorrules"
-    swapped_copy="$BATS_TEST_TMPDIR/cursorrules.orig"
-    cp "$swapped_path" "$swapped_copy"
+    target="$REPO_ROOT/workspace/mobile/.cursorrules"
+    swap_tracked "$target"
     mkdir -p "$HOME/outside"
     printf 'theirs\n' > "$HOME/outside/rules"
-    rm -f "$swapped_path"
-    ln -s "$HOME/outside/rules" "$swapped_path"
+    rm -f "$target"
+    ln -s "$HOME/outside/rules" "$target"
     mkdir -p "$HOME/workspace"
     ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile"
 
     run ./bin/setup.sh
     seen_status=$status
-    seen_target=$(readlink "$swapped_path" 2>/dev/null || echo NOT-A-LINK)
+    seen_target=$(readlink "$target" 2>/dev/null || echo NOT-A-LINK)
     seen_output=$output
 
     [ "$seen_status" -eq 0 ]
