@@ -80,15 +80,68 @@ refuse_foreign_link() {
 Run 'just setup' from that repo, or re-run with AGENT_SETUP_FORCE=1 to take over."
 }
 
+# True when the two paths name the same directory entry, which is what
+# ~/workspace/<domain> linking into this repo produces. Writing there would
+# back the source away, or, where the source is itself a symlink, replace it
+# with a link to itself. The entries are compared, not what they resolve to:
+# a link that merely points at the source is a different entry and is
+# rewritten as usual.
+same_entry() {
+    local a="$1" b="$2" adir bdir
+    adir=$(cd "${a%/*}" 2>/dev/null && pwd -P) || adir=""
+    bdir=$(cd "${b%/*}" 2>/dev/null && pwd -P) || bdir=""
+    [ -n "$adir" ] && [ "$adir/${a##*/}" = "$bdir/${b##*/}" ]
+}
+
+# A skip hides nothing except one case: a source that is a link out of this
+# repo, which the foreign-link refusal would otherwise have reported. An `if`
+# with no else returns 0, so a caller under `set -e` is safe.
+warn_if_foreign_source() {
+    if [ -L "$1" ] && ! link_is_owned "$1"; then
+        log_warn "$1 is this repo's own file and links outside it; left as it is"
+    fi
+}
+
 link_file() {
     local src="$1" dest="$2" backup
+    # `-ef` as well, which catches a hard link to the source under another
+    # name: the entries differ there, and backing one up is not this script's
+    # business either.
+    if same_entry "$src" "$dest" || { [ ! -L "$dest" ] && [ "$src" -ef "$dest" ]; }; then
+        warn_if_foreign_source "$src"
+        return 0
+    fi
     if [ -e "$dest" ] && [ ! -L "$dest" ]; then
         backup="$dest.bak.$(date '+%Y%m%d-%H%M%S')"
         mv "$dest" "$backup"
         log_warn "Existing $dest moved to $backup"
     fi
     refuse_foreign_link "$dest"
-    ln -sf "$src" "$dest"
+    # -n: a link already at the destination can point at a directory, and
+    # without it `ln` writes inside that directory instead of replacing it.
+    ln -sfn "$src" "$dest"
+}
+
+# Link only where nothing of the user's is in the way: an absent path, or a
+# link this repo already owns. Anything else is reported and left alone, which
+# is the rule for a place setup does not own (an alias folder, $HOME itself),
+# where link_file's backup would move the user's own file aside.
+link_if_free() {
+    local src="$1" dest="$2"
+    # An alias folder can link into this repo too, and then the destination is
+    # the source: the ownership test below passes, because the source resolves
+    # inside the repo, and `ln` would replace it with a link to itself.
+    if same_entry "$src" "$dest"; then
+        warn_if_foreign_source "$src"
+        return 0
+    fi
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+        if ! link_is_owned "$dest"; then
+            log_warn "$dest is not this repo's; left as it is"
+            return 0
+        fi
+    fi
+    ln -sfn "$src" "$dest"
 }
 
 # ── 1. Global links (user-dev = developer, user-pers = personal identity) ──
@@ -138,16 +191,64 @@ fi
 # A domain's CLAUDE.md auto-loads when the working directory is inside its
 # workspace folder. Driven by the registry, so adding a domain needs no edit
 # here — only a line in config/domains.conf.
+#
+# Every top-level file the domain registers is linked beside its CLAUDE.md, so
+# a relative link from that CLAUDE.md (to a guide, a gotchas file) resolves at
+# the linked path and not only inside this repo. A file under a subfolder
+# (`project/CLAUDE.md`) is a mirror of a project's own file, not something the
+# layer routes to, and stays unlinked. Each alias folder gets the same links as
+# the canonical one, so a project kept under an alias loads the domain too.
 for _domain in $(list_domains); do
     _ws=$(get_domain_workspace "$_domain")          # canonical subdir, e.g. workspace/mobile
     case "$_ws" in workspace/*) ;; *) continue ;; esac   # skip non-workspace domains
     [ -f "$REPO_ROOT/$_ws/CLAUDE.md" ] || continue
-    _leaf=${_ws#workspace/}
-    mkdir -p "$HOME/workspace/$_leaf"
-    link_file "$REPO_ROOT/$_ws/CLAUDE.md" "$HOME/workspace/$_leaf/CLAUDE.md"
-    log_ok "Linked $_domain layer → ~/workspace/$_leaf/CLAUDE.md"
+    while IFS= read -r _target; do
+        case "$_target" in workspace/*) ;; *) continue ;; esac
+        _leaf=${_target#workspace/}
+        # One level only: a link written for workspace/<domain>/ assumes that
+        # depth, and `..` would place the links outside ~/workspace/.
+        case "$_leaf" in ""|*/*|..|.) log_warn "skipped $_target: not a folder directly under workspace/"; continue ;; esac
+        # The canonical folder is setup's own; an alias folder is where the
+        # user keeps projects, so nothing of theirs there is moved.
+        if [ "$_target" = "$_ws" ]; then _link=link_file; else _link=link_if_free; fi
+        # An alias folder is the user's, so anything there that cannot hold the
+        # links is reported rather than touched: `mkdir -p` over a file or a
+        # dangling link fails, and under `set -e` that ends setup before the
+        # docs and skills steps.
+        if [ "$_target" != "$_ws" ] \
+            && { [ -e "$HOME/workspace/$_leaf" ] || [ -L "$HOME/workspace/$_leaf" ]; } \
+            && [ ! -d "$HOME/workspace/$_leaf" ]; then
+            log_warn "$HOME/workspace/$_leaf is not a directory; left as it is"
+            continue
+        fi
+        mkdir -p "$HOME/workspace/$_leaf"
+        "$_link" "$REPO_ROOT/$_ws/CLAUDE.md" "$HOME/workspace/$_leaf/CLAUDE.md"
+        while IFS= read -r _f; do
+            case "$_f" in ""|CLAUDE.md|*/*) continue ;; esac
+            [ -f "$REPO_ROOT/$_ws/$_f" ] || continue
+            "$_link" "$REPO_ROOT/$_ws/$_f" "$HOME/workspace/$_leaf/$_f"
+        done < <(get_domain_files "$_domain")
+        log_ok "Linked $_domain layer → ~/workspace/$_leaf/"
+    done < <(get_domain_workspaces "$_domain")
 done
-unset _domain _ws _leaf
+unset _domain _ws _target _leaf _f _link
+
+# ── 1c. ~/docs, so the layers' links into docs/ resolve ───
+# ~/.claude/ and ~/workspace/<domain>/ sit at the same depth below $HOME as
+# user-dev/ and workspace/<domain>/ sit below the repo, so every `../docs/…`
+# and `../../docs/…` link in a linked file lands on ~/docs. Anything already at
+# ~/docs that is not this repo's link is the user's, and is never moved or
+# repointed: it is reported, and those links stay broken.
+if [ -d "$REPO_ROOT/docs" ]; then
+    if { [ -e "$HOME/docs" ] || [ -L "$HOME/docs" ]; } && ! link_is_owned "$HOME/docs"; then
+        log_warn "$HOME/docs exists and is not this repo's link; links from the config into docs/ will not resolve"
+    else
+        # -n: on a rerun ~/docs is a link to a directory, and without it ln
+        # would write a second link inside the repo's docs/
+        ln -sfn "$REPO_ROOT/docs" "$HOME/docs"
+        log_ok "Linked docs → ~/docs"
+    fi
+fi
 
 # ── 2. Skills (every directory under user-dev/skills/) ────
 mkdir -p "$HOME/.claude/skills"
