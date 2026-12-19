@@ -212,14 +212,19 @@ for _domain in $(list_domains); do
         # user keeps projects, so nothing of theirs there is moved.
         if [ "$_target" = "$_ws" ]; then _link=link_file; else _link=link_if_free; fi
         # An alias folder is the user's, so anything there that cannot hold the
-        # links is reported rather than touched: `mkdir -p` over a file or a
-        # dangling link fails, and under `set -e` that ends setup before the
-        # docs and skills steps.
-        if [ "$_target" != "$_ws" ] \
-            && { [ -e "$HOME/workspace/$_leaf" ] || [ -L "$HOME/workspace/$_leaf" ]; } \
-            && [ ! -d "$HOME/workspace/$_leaf" ]; then
-            log_warn "$HOME/workspace/$_leaf is not a directory; left as it is"
-            continue
+        # links is reported rather than touched. A link is never followed, to a
+        # directory or not: the links would land in whatever folder it names,
+        # which may be outside ~/workspace/. A file fails `mkdir -p`, and under
+        # `set -e` that would end setup before the docs and skills steps.
+        if [ "$_target" != "$_ws" ]; then
+            if [ -L "$HOME/workspace/$_leaf" ]; then
+                log_warn "$HOME/workspace/$_leaf is a link; left as it is"
+                continue
+            fi
+            if [ -e "$HOME/workspace/$_leaf" ] && [ ! -d "$HOME/workspace/$_leaf" ]; then
+                log_warn "$HOME/workspace/$_leaf is not a directory; left as it is"
+                continue
+            fi
         fi
         mkdir -p "$HOME/workspace/$_leaf"
         "$_link" "$REPO_ROOT/$_ws/CLAUDE.md" "$HOME/workspace/$_leaf/CLAUDE.md"
