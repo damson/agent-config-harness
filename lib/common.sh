@@ -427,7 +427,7 @@ detect_domain() {
 # One walk and one awk pass serve every signal: a hook runs this at every
 # session start, so it must not fork per signal.
 list_matching_domains() {
-    local dir="$1"
+    local dir="$1" nl
     [ -f "$DOMAIN_SIGNALS_CONF" ] || return 0
     # Absolute and physical, because the test in the awk body is a path prefix:
     # a relative root is a prefix of its own siblings' paths, and a name can
@@ -435,8 +435,16 @@ list_matching_domains() {
     # it. Resolving also walks a project reached through a symlink, which find
     # does not descend when it is the operand.
     dir=$(cd "$dir" 2>/dev/null && pwd -P) || return 0
+    # A name holding the separator `-print` writes is dropped at the walk, not
+    # argued about afterwards. The test in the awk body already rejects every
+    # fragment a newline leaves behind, for every root a caller passes today,
+    # but only through arithmetic between `-maxdepth` and how many components
+    # the root has, and a guarantee resting on that is one nobody can read.
+    # `-prune` on a file is simply true, which keeps it out of `-print`.
+    nl=$(printf '\nx'); nl=${nl%x}
     find "$dir" -maxdepth 3 \( -name node_modules -o -name .git -o -name build \
-        -o -name dist -o -name .gradle \) -prune -o -type f -size -1024k -print 2>/dev/null |
+        -o -name dist -o -name .gradle -o -name "*${nl}*" \) -prune \
+        -o -type f -size -1024k -print 2>/dev/null |
     AGENT_SIGNALS_ROOT="$dir" awk -v conf="$DOMAIN_SIGNALS_CONF" '
         # kcov-ignore-start
         function trim(t) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", t); return t }
