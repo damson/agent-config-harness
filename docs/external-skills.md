@@ -174,6 +174,12 @@ just inside the skill's directory. Not the directory's own date: that does not
 move when an installer rewrites a file in place, so it would hold a stamp still
 across the very refresh this file exists to show.
 
+A skill here is a folder beside a provider's probe path that holds a `SKILL.md`
+of its own. A folder without one is left out even when skills sit further
+down inside it, such as an account sync that keeps its skills under a bucket
+folder: no registered provider installs it, so the lock has nothing to say
+about it, and its date would move on every sync.
+
 ```bash
 ./bin/install-external-skills.sh --lock
 ```

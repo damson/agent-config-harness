@@ -201,6 +201,9 @@ write_lock() {
             s="${s%/}"
             [ -d "$s" ] || continue
             [ -L "$s" ] && continue
+            # A folder with no SKILL.md is not a skill: another tool's state
+            # (a sync bucket, a cache) whose stamp moves on its own schedule.
+            [ -f "$s/SKILL.md" ] || continue
             name=$(basename "$s")
             printf 'skill    %-46s %s\n' "$name" "$(skill_stamp "$s")" >>"$body"
         done
