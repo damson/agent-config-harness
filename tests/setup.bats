@@ -399,10 +399,10 @@ swap_tracked() {
 }
 
 @test "setup: an alias folder that links into the repo leaves a symlinked source alone" {
-    # An alias folder that is a link is skipped before link_if_free runs, and
-    # link_if_free keeps an identity guard of its own behind that. No shipped
-    # domain has both an alias and a registered file that could be a symlink,
-    # so the registry is part of the fixture.
+    # The alias folder here is a link into the repo, so setup skips it as a
+    # link and the source must come out untouched. No shipped domain has both
+    # an alias and a registered file that could be a symlink, so the registry
+    # is part of the fixture.
     conf="$REPO_ROOT/config/domains.conf"
     swap_tracked "$conf"
     sed 's|^mobile\( *\)= workspace/mobile |mobile\1= workspace/mobile, workspace/mobile-alias |' \
@@ -485,4 +485,5 @@ swap_tracked() {
     [ "$status" -eq 0 ]
     [ "$(readlink "$HOME/workspace/web")" = "$HOME/nowhere" ]
     [ -L "$HOME/docs" ]
+    echo "$output" | grep -qF "$HOME/workspace/web is a link"
 }
