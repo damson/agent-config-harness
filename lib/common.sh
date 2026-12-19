@@ -475,9 +475,11 @@ list_matching_domains() {
             close(conf)
         }
         {
-            # Only a path the walk emitted, so a fragment left by a newline in
-            # a name cannot be opened: it carries no directory part, since a
-            # name holds no "/", and so never starts with the walked root.
+            # Only a path the walk emitted. A newline inside a name splits one
+            # path into two records, and the second can never name a file this
+            # walk would not have read: in a file name it leaves a bare name,
+            # which does not start with the root, and in a directory name it
+            # leaves a path under the root itself.
             if (index($0, root) != 1) next
             base = $0; sub(/.*\//, "", base)
             for (m = 1; m <= n; m++) {
