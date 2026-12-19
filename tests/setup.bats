@@ -351,6 +351,41 @@ teardown() {
         [ -f "$REPO_ROOT/workspace/mobile/$f" ]
         [ ! -L "$REPO_ROOT/workspace/mobile/$f" ]
     done
-    ! compgen -G "$REPO_ROOT/workspace/mobile/*.bak.*" >/dev/null
-    ! compgen -G "$REPO_ROOT/workspace/mobile/.*.bak.*" >/dev/null
+    # `run`, not `! compgen`: bash exempts a negated command from `set -e`, so
+    # anywhere but the last line it cannot fail the test.
+    run compgen -G "$REPO_ROOT/workspace/mobile/*.bak.*"
+    [ "$status" -ne 0 ]
+    run compgen -G "$REPO_ROOT/workspace/mobile/.*.bak.*"
+    [ "$status" -ne 0 ]
+}
+
+@test "setup: repoints an owned link that points at a directory, without writing inside it" {
+    mkdir -p "$HOME/workspace/mobile"
+    ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile/.cursorrules"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    [ "$(readlink "$HOME/workspace/mobile/.cursorrules")" = "$REPO_ROOT/workspace/mobile/.cursorrules" ]
+    [ -f "$REPO_ROOT/workspace/mobile/.cursorrules" ]
+    [ ! -L "$REPO_ROOT/workspace/mobile/.cursorrules" ]
+}
+
+@test "setup: an alias folder that is a real file is reported, and setup finishes" {
+    mkdir -p "$HOME/workspace"
+    echo mine > "$HOME/workspace/web"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    [ ! -d "$HOME/workspace/web" ]
+    [ "$(cat "$HOME/workspace/web")" = mine ]
+    # the steps after the domain loop still ran
+    [ -L "$HOME/docs" ]
+    echo "$output" | grep -qF "$HOME/workspace/web is not a directory"
+}
+
+@test "setup: an alias folder that is a dangling link is reported, and setup finishes" {
+    mkdir -p "$HOME/workspace"
+    ln -s "$HOME/nowhere" "$HOME/workspace/web"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    [ "$(readlink "$HOME/workspace/web")" = "$HOME/nowhere" ]
+    [ -L "$HOME/docs" ]
 }

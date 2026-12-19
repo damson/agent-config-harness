@@ -92,7 +92,9 @@ link_file() {
         log_warn "Existing $dest moved to $backup"
     fi
     refuse_foreign_link "$dest"
-    ln -sf "$src" "$dest"
+    # -n: a link already at the destination can point at a directory, and
+    # without it `ln` writes inside that directory instead of replacing it.
+    ln -sfn "$src" "$dest"
 }
 
 # Link only where nothing of the user's is in the way: an absent path, or a
@@ -177,6 +179,16 @@ for _domain in $(list_domains); do
         # The canonical folder is setup's own; an alias folder is where the
         # user keeps projects, so nothing of theirs there is moved.
         if [ "$_target" = "$_ws" ]; then _link=link_file; else _link=link_if_free; fi
+        # An alias folder is the user's, so anything there that cannot hold the
+        # links is reported rather than touched: `mkdir -p` over a file or a
+        # dangling link fails, and under `set -e` that ends setup before the
+        # docs and skills steps.
+        if [ "$_target" != "$_ws" ] \
+            && { [ -e "$HOME/workspace/$_leaf" ] || [ -L "$HOME/workspace/$_leaf" ]; } \
+            && [ ! -d "$HOME/workspace/$_leaf" ]; then
+            log_warn "$HOME/workspace/$_leaf is not a directory; left as it is"
+            continue
+        fi
         mkdir -p "$HOME/workspace/$_leaf"
         "$_link" "$REPO_ROOT/$_ws/CLAUDE.md" "$HOME/workspace/$_leaf/CLAUDE.md"
         while IFS= read -r _f; do
