@@ -209,7 +209,8 @@ score_prompt() {
     # call loads the user's CLAUDE.md, hooks, plugins and skills, so a local
     # score depends on whose machine ran it and moves whenever that machine's
     # config changes. Admin-managed policy settings and managed-plugin hooks
-    # still apply, and it needs CLI 2.1.169 or newer.
+    # still apply. The flag has a minimum CLI version, which
+    # bin/install-claude-cli.sh owns and enforces.
     local response stderr_file status
     stderr_file=$(mktemp)
     response=$(claude --print --safe-mode --model "$EVAL_MODEL" <"$prompt_file" 2>"$stderr_file") || status=$?

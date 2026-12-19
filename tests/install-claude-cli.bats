@@ -110,6 +110,17 @@ run_install() {
     [ ! -e "$BIN/npm.args" ]
 }
 
+@test "install-claude-cli: a field with a leading zero is still compared as decimal" {
+    # The shape check admits 2.1.09, and bash reads 09 in an arithmetic context
+    # as an invalid octal literal: the comparison errors, evaluates false, and
+    # waves the version through unless each field is forced to base 10.
+    stub_npm
+    run_install "2.1.09"
+    [ "$status" -ne 0 ]
+    assert_contains "$output" "2.1.169 or newer"
+    [ ! -e "$BIN/npm.args" ]
+}
+
 @test "install-claude-cli: the oldest version carrying the flag is accepted" {
     # The boundary itself: refusing it would make the error message wrong.
     stub_npm
