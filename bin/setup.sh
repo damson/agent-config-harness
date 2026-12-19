@@ -81,11 +81,15 @@ Run 'just setup' from that repo, or re-run with AGENT_SETUP_FORCE=1 to take over
 }
 
 link_file() {
-    local src="$1" dest="$2" backup
-    # A real file at the destination can be the source itself, when
-    # ~/workspace/<domain> links into this repo: backing it up would move the
-    # source away. A link there is still repointed below.
-    if [ ! -L "$dest" ] && [ "$src" -ef "$dest" ]; then return 0; fi
+    local src="$1" dest="$2" backup sdir ddir
+    # The destination can BE the source, when ~/workspace/<domain> links into
+    # this repo. Writing there backs the source away, or, where the source is
+    # itself a symlink, replaces it with a link to itself. Compare the
+    # directory entries rather than what they resolve to: a link that merely
+    # points at the source is a different entry, and is repointed below.
+    sdir=$(cd "${src%/*}" 2>/dev/null && pwd -P) || sdir=""
+    ddir=$(cd "${dest%/*}" 2>/dev/null && pwd -P) || ddir=""
+    if [ -n "$sdir" ] && [ "$sdir/${src##*/}" = "$ddir/${dest##*/}" ]; then return 0; fi
     if [ -e "$dest" ] && [ ! -L "$dest" ]; then
         backup="$dest.bak.$(date '+%Y%m%d-%H%M%S')"
         mv "$dest" "$backup"

@@ -359,6 +359,28 @@ teardown() {
     [ "$status" -ne 0 ]
 }
 
+@test "setup: a registered file that is a symlink is not replaced by a link to itself" {
+    # The source has to be a symlink for this to be reachable, and only a file
+    # in this repo can be the source, so the test makes one and puts it back
+    # immediately after the run, before it asserts anything.
+    orig="$REPO_ROOT/workspace/mobile/.cursorrules"
+    cp "$orig" "$BATS_TEST_TMPDIR/cursorrules.orig"
+    rm -f "$orig"
+    ln -s CLAUDE.md "$orig"
+    mkdir -p "$HOME/workspace"
+    ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile"
+
+    run ./bin/setup.sh
+    seen_status=$status
+    seen_target=$(readlink "$orig" 2>/dev/null || echo NOT-A-LINK)
+
+    rm -f "$orig"
+    cp "$BATS_TEST_TMPDIR/cursorrules.orig" "$orig"
+
+    [ "$seen_status" -eq 0 ]
+    [ "$seen_target" = CLAUDE.md ]
+}
+
 @test "setup: repoints an owned link that points at a directory, without writing inside it" {
     mkdir -p "$HOME/workspace/mobile"
     ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile/.cursorrules"
