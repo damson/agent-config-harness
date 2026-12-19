@@ -26,6 +26,28 @@ version="${CLAUDE_VERSION:-}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
     || { echo "::error::claude-version must be an exact x.y.z version"; exit 1; }
 
+# The scoring call passes --safe-mode (lib/scoring.sh), a flag the CLI gained in
+# the version named below. An older pin installs cleanly and then dies inside the
+# first model call, where the message is a CLI usage error that says nothing
+# about the pin.
+# Compared field by field in bash: this script runs before anything else and on
+# a PATH that holds few tools, so it calls no `sort`. Each field is forced to
+# base 10, because the shape check above admits a leading zero and `(( 09 ))` is
+# an invalid octal literal: the comparison then errors, evaluates false, and
+# lets the version it was meant to refuse straight through.
+#
+# This constant owns the minimum. Everything else that mentions it points here.
+MIN_VERSION=2.1.169
+read -r want_major want_minor want_patch <<<"${MIN_VERSION//./ }"
+read -r has_major has_minor has_patch <<<"${version//./ }"
+if (( 10#$has_major < 10#$want_major \
+      || (10#$has_major == 10#$want_major && 10#$has_minor < 10#$want_minor) \
+      || (10#$has_major == 10#$want_major && 10#$has_minor == 10#$want_minor \
+          && 10#$has_patch < 10#$want_patch) )); then
+    echo "::error::claude-version must be $MIN_VERSION or newer (requested $version); the eval passes --safe-mode"
+    exit 1
+fi
+
 # `claude --version` prints something like "2.1.259 (Claude Code)". Take the
 # first x.y.z it holds, and treat an unreadable answer as "not the pin".
 installed=""

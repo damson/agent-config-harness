@@ -388,12 +388,25 @@ lock_root() {
     . lib/common.sh
     probe="$(get_external_probe impeccable)"
     mkdir -p "$probe" "$TEST_HOME/elsewhere/mine"
+    printf -- '---\nname: impeccable\n---\nbody\n' >"$probe/SKILL.md"
     printf -- '---\nname: mine\n---\nbody\n' >"$TEST_HOME/elsewhere/mine/SKILL.md"
     ln -s "$TEST_HOME/elsewhere/mine" "$(dirname "$probe")/mine"
     run ./bin/install-external-skills.sh --lock </dev/null
     [ "$status" -eq 0 ]
     assert_contains "$(cat "$LOCK_ROOT/config/external-skills.lock")" "skill    impeccable"
     assert_not_contains "$(cat "$LOCK_ROOT/config/external-skills.lock")" "skill    mine"
+}
+
+@test "--lock: does not record a folder with no SKILL.md, which is not a skill" {
+    lock_root
+    . lib/common.sh
+    probe="$(get_external_probe impeccable)"
+    mkdir -p "$probe" "$(dirname "$probe")/synced/bucket"
+    printf -- '---\nname: impeccable\n---\nbody\n' >"$probe/SKILL.md"
+    run ./bin/install-external-skills.sh --lock </dev/null
+    [ "$status" -eq 0 ]
+    assert_contains "$(cat "$LOCK_ROOT/config/external-skills.lock")" "skill    impeccable"
+    assert_not_contains "$(cat "$LOCK_ROOT/config/external-skills.lock")" "skill    synced"
 }
 
 @test "--lock: installs nothing" {

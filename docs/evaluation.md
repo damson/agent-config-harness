@@ -21,6 +21,15 @@ overwrites an earlier result. The eval runs on a pinned model by default
 (`claude-sonnet-5`) so scores stay comparable; set `EVAL_MODEL` to score with a
 different model deliberately.
 
+The judge call passes `--safe-mode`, so the evaluator reads the rubric and the
+file under test rather than the configuration of the machine it runs on.
+Without it, `claude --print` loads the operator's own `CLAUDE.md`, hooks,
+plugins and skills, and a score then depends on whose machine produced it and
+moves when that machine's config changes. Admin-managed policy settings and the
+hooks of managed plugins still apply. The flag needs a recent enough CLI, and
+the version that is too old to carry it is named and refused in one place,
+[`bin/install-claude-cli.sh`](../bin/install-claude-cli.sh).
+
 Both directories are gitignored by default. To save a snapshot to git:
 
 ```bash
