@@ -111,6 +111,19 @@ EOF
     assert_contains "$output" "--model claude-opus-5"
 }
 
+@test "eval pipeline: the judge runs with the operator's own config disabled" {
+    # Without this flag `claude --print` loads the user's CLAUDE.md, hooks,
+    # plugins and skills, so the judge reads the operator's instruction stack
+    # alongside the rubric: the same file then scores differently on two
+    # machines, and a score moves when a machine edits config the graded file
+    # has never seen. The stub records its argv, and the flag is the whole of
+    # the isolation.
+    run_eval
+    [ "$status" -eq 0 ]
+    run cat "$STUB/args"
+    assert_contains "$output" "--safe-mode"
+}
+
 @test "eval pipeline: scored file content is fenced by scored-content markers" {
     run_eval
     [ "$status" -eq 0 ]

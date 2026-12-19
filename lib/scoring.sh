@@ -203,9 +203,16 @@ score_prompt() {
     # exits non-zero leaves stderr empty, and reporting stderr alone then says
     # a call failed and nothing about why. Three runs of the pull-request gate
     # diagnosed nothing for exactly that reason.
+    #
+    # `--safe-mode` is what keeps the judge reading the rubric and the file under
+    # test rather than the operator's own configuration: without it a `--print`
+    # call loads the user's CLAUDE.md, hooks, plugins and skills, so a local
+    # score depends on whose machine ran it and moves whenever that machine's
+    # config changes. Admin-managed policy settings and managed-plugin hooks
+    # still apply, and it needs CLI 2.1.169 or newer.
     local response stderr_file status
     stderr_file=$(mktemp)
-    response=$(claude --print --model "$EVAL_MODEL" <"$prompt_file" 2>"$stderr_file") || status=$?
+    response=$(claude --print --safe-mode --model "$EVAL_MODEL" <"$prompt_file" 2>"$stderr_file") || status=$?
     if [ -n "${status:-}" ]; then
         log_warn "Claude CLI invocation failed for $label (exit $status)"
         local said=0

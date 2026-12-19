@@ -26,7 +26,9 @@ inputs:
       Exact version of @anthropic-ai/claude-code the job runs. Pinned (never
       `latest`) so a compromised or breaking npm release cannot walk into a job
       that holds an API key. A runner's pre-installed CLI is used only when it
-      is already this version; anything else is installed over.
+      is already this version; anything else is installed over. 2.1.169 or
+      newer, because the judge call passes `--safe-mode` to keep the runner's
+      own configuration out of the score.
     required: false
     default: "2.1.259"
 
