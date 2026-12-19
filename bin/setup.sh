@@ -82,6 +82,10 @@ Run 'just setup' from that repo, or re-run with AGENT_SETUP_FORCE=1 to take over
 
 link_file() {
     local src="$1" dest="$2" backup
+    # A real file at the destination can be the source itself, when
+    # ~/workspace/<domain> links into this repo: backing it up would move the
+    # source away. A link there is still repointed below.
+    if [ ! -L "$dest" ] && [ "$src" -ef "$dest" ]; then return 0; fi
     if [ -e "$dest" ] && [ ! -L "$dest" ]; then
         backup="$dest.bak.$(date '+%Y%m%d-%H%M%S')"
         mv "$dest" "$backup"

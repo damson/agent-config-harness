@@ -341,3 +341,16 @@ teardown() {
     [ "$status" -eq 0 ]
     [ -L "$HOME/.claude/skills/not-ours" ]
 }
+
+@test "setup: a domain folder that links back into the repo keeps its files" {
+    mkdir -p "$HOME/workspace"
+    ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    for f in CLAUDE.md .cursorrules; do
+        [ -f "$REPO_ROOT/workspace/mobile/$f" ]
+        [ ! -L "$REPO_ROOT/workspace/mobile/$f" ]
+    done
+    ! compgen -G "$REPO_ROOT/workspace/mobile/*.bak.*" >/dev/null
+    ! compgen -G "$REPO_ROOT/workspace/mobile/.*.bak.*" >/dev/null
+}
