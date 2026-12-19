@@ -419,14 +419,33 @@ detect_domain() {
 # (app/build.gradle.kts) and a monorepo's packages (apps/web/package.json)
 # without walking the whole tree; dependency, build and VCS folders are pruned,
 # and a file of a megabyte or more is never read: no manifest is that large.
+# That size cap only holds while every record awk reads is a path the walk
+# emitted, which is what the `root` test below enforces: `find -print` ends
+# each path with a newline, so a newline INSIDE a name arrives as two records,
+# and the second is a bare name awk would open relative to the process's own
+# directory rather than this one.
 # One walk and one awk pass serve every signal: a hook runs this at every
 # session start, so it must not fork per signal.
 list_matching_domains() {
-    local dir="$1"
+    local dir="$1" nl
     [ -f "$DOMAIN_SIGNALS_CONF" ] || return 0
+    # Absolute and physical, because the test in the awk body is a path prefix:
+    # a relative root is a prefix of its own siblings' paths, and a name can
+    # hold no "/", so only an absolute root makes a fragment unable to satisfy
+    # it. Resolving also walks a project reached through a symlink, which find
+    # does not descend when it is the operand.
+    dir=$(cd "$dir" 2>/dev/null && pwd -P) || return 0
+    # A name holding the separator `-print` writes is dropped at the walk, not
+    # argued about afterwards. The test in the awk body already rejects every
+    # fragment a newline leaves behind, for every root a caller passes today,
+    # but only through arithmetic between `-maxdepth` and how many components
+    # the root has, and a guarantee resting on that is one nobody can read.
+    # `-prune` on a file is simply true, which keeps it out of `-print`.
+    nl=$(printf '\nx'); nl=${nl%x}
     find "$dir" -maxdepth 3 \( -name node_modules -o -name .git -o -name build \
-        -o -name dist -o -name .gradle \) -prune -o -type f -size -1024k -print 2>/dev/null |
-    awk -v conf="$DOMAIN_SIGNALS_CONF" '
+        -o -name dist -o -name .gradle -o -name "*${nl}*" \) -prune \
+        -o -type f -size -1024k -print 2>/dev/null |
+    AGENT_SIGNALS_ROOT="$dir" awk -v conf="$DOMAIN_SIGNALS_CONF" '
         # kcov-ignore-start
         function trim(t) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", t); return t }
         function glob2re(g,   i, c, r) {
@@ -448,6 +467,12 @@ list_matching_domains() {
             return found
         }
         BEGIN {
+            # Through the environment, not -v, which would expand a backslash
+            # in the path and leave every record failing the test below.
+            root = ENVIRON["AGENT_SIGNALS_ROOT"]
+            # With the separator, so a root of /p cannot accept /package.json,
+            # which is what a name ending in a newline leaves behind.
+            prefix = (root == "/") ? "/" : root "/"
             n = 0; nd = 0
             while ((getline row < conf) > 0) {
                 if (row ~ /^[[:space:]]*#/ || row ~ /^[[:space:]]*$/) continue
@@ -467,6 +492,13 @@ list_matching_domains() {
             close(conf)
         }
         {
+            # Only a path under the directory being walked. A newline inside
+            # a name splits one path into two records, and the second is a
+            # fragment that would otherwise be opened relative to this
+            # process: a bare name, or, where the name ends in the newline, an
+            # absolute path of its own. Neither can begin with "<root>/" while
+            # the root is absolute, since a name holds no "/".
+            if ($0 != root && index($0, prefix) != 1) next
             base = $0; sub(/.*\//, "", base)
             for (m = 1; m <= n; m++) {
                 if (sd[m] in hit) continue
