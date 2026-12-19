@@ -55,6 +55,10 @@ data-extraction = workspace/data-extraction : CLAUDE.md
 
 Adding a domain is a one-line change here plus a new workspace folder. **No scripts hardcode domain names.**
 
+### Domain signals (`config/domain-signals.conf`)
+
+Optional. What each domain's projects contain, so `bin/session-domains.sh`, a SessionStart hook that `bin/setup.sh` wires into `~/.claude/settings.json`, can name a project's domains wherever it sits. The project is the git repository holding the session; outside one, or where the repository's top level does not contain the session, the hook stays silent. A signal is a file name glob, searched at the project's root and up to two folders below in files under a megabyte, optionally followed by `~ <ERE>` that one of its lines must match and `!~ <ERE>` that none may. A project matches every domain with a signal that holds in some file, so a monorepo's web and mobile apps each count, and the hook leaves out a domain whose folder already loads its `CLAUDE.md`.
+
 ### Shared Library (`lib/common.sh`)
 
 Sourced by every script. Provides:
@@ -88,7 +92,6 @@ This is the only place where the registry format is parsed. Adding a field to th
 | `post-coverage-comment.sh` | Upsert the sticky kcov coverage comment on a PR: for private consumer repos, where Codecov cannot reach; this repo's own PRs use Codecov, except a fork PR, which measures coverage but cannot upload it |
 | `install-claude-cli.sh` | The Action's install step: puts the pinned Claude CLI on PATH, or fails |
 | `install-external-skills.sh` | Install the third-party skill bundles in `config/external-skills.conf` |
-| `impeccable-hooks.sh` | Install the impeccable design hook into frontend projects |
 
 Every script:
 - Starts with `set -euo pipefail`
