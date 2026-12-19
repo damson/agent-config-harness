@@ -89,6 +89,35 @@ run_install() {
     assert_contains "$output" "must be an exact x.y.z version"
 }
 
+@test "install-claude-cli: a pin too old for the eval's flags is refused" {
+    # The scoring call passes --safe-mode, which arrived in 2.1.169. Installed
+    # anyway, an older pin fails later, inside the first model call, reported as
+    # a CLI usage error that names no version.
+    stub_npm
+    run_install "2.1.168"
+    [ "$status" -ne 0 ]
+    assert_contains "$output" "2.1.169 or newer"
+    [ ! -e "$BIN/npm.args" ]
+}
+
+@test "install-claude-cli: an older major is refused however high its minor" {
+    # String and field-wise comparison disagree here: 1.9.999 sorts above
+    # 2.1.169 on a naive per-field read that starts at the minor.
+    stub_npm
+    run_install "1.9.999"
+    [ "$status" -ne 0 ]
+    assert_contains "$output" "2.1.169 or newer"
+    [ ! -e "$BIN/npm.args" ]
+}
+
+@test "install-claude-cli: the oldest version carrying the flag is accepted" {
+    # The boundary itself: refusing it would make the error message wrong.
+    stub_npm
+    run_install "2.1.169"
+    [ "$status" -eq 0 ]
+    assert_contains "$(cat "$BIN/npm.args")" "@anthropic-ai/claude-code@2.1.169"
+}
+
 @test "install-claude-cli: no CLI present installs the pin" {
     stub_npm
     run_install "2.1.259"

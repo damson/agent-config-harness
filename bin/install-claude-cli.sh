@@ -26,6 +26,21 @@ version="${CLAUDE_VERSION:-}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
     || { echo "::error::claude-version must be an exact x.y.z version"; exit 1; }
 
+# The scoring call passes --safe-mode (lib/scoring.sh), a flag the CLI gained in
+# 2.1.169. An older pin installs cleanly and then dies inside the first model
+# call, where the message is a CLI usage error and says nothing about the pin.
+# Compared field by field in bash: this script runs before anything else and on
+# a PATH that holds few tools, so it calls no `sort`.
+MIN_VERSION=2.1.169
+read -r want_major want_minor want_patch <<<"${MIN_VERSION//./ }"
+read -r has_major has_minor has_patch <<<"${version//./ }"
+if (( has_major < want_major \
+      || (has_major == want_major && has_minor < want_minor) \
+      || (has_major == want_major && has_minor == want_minor && has_patch < want_patch) )); then
+    echo "::error::claude-version must be $MIN_VERSION or newer (requested $version); the eval passes --safe-mode"
+    exit 1
+fi
+
 # `claude --version` prints something like "2.1.259 (Claude Code)". Take the
 # first x.y.z it holds, and treat an unreadable answer as "not the pin".
 installed=""
