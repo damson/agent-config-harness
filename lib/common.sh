@@ -429,6 +429,12 @@ detect_domain() {
 list_matching_domains() {
     local dir="$1"
     [ -f "$DOMAIN_SIGNALS_CONF" ] || return 0
+    # Absolute and physical, because the test in the awk body is a path prefix:
+    # a relative root is a prefix of its own siblings' paths, and a name can
+    # hold no "/", so only an absolute root makes a fragment unable to satisfy
+    # it. Resolving also walks a project reached through a symlink, which find
+    # does not descend when it is the operand.
+    dir=$(cd "$dir" 2>/dev/null && pwd -P) || return 0
     find "$dir" -maxdepth 3 \( -name node_modules -o -name .git -o -name build \
         -o -name dist -o -name .gradle \) -prune -o -type f -size -1024k -print 2>/dev/null |
     AGENT_SIGNALS_ROOT="$dir" awk -v conf="$DOMAIN_SIGNALS_CONF" '
@@ -456,6 +462,9 @@ list_matching_domains() {
             # Through the environment, not -v, which would expand a backslash
             # in the path and leave every record failing the test below.
             root = ENVIRON["AGENT_SIGNALS_ROOT"]
+            # With the separator, so a root of /p cannot accept /package.json,
+            # which is what a name ending in a newline leaves behind.
+            prefix = (root == "/") ? "/" : root "/"
             n = 0; nd = 0
             while ((getline row < conf) > 0) {
                 if (row ~ /^[[:space:]]*#/ || row ~ /^[[:space:]]*$/) continue
@@ -475,12 +484,13 @@ list_matching_domains() {
             close(conf)
         }
         {
-            # Only a path the walk emitted. A newline inside a name splits one
-            # path into two records, and the second can never name a file this
-            # walk would not have read: in a file name it leaves a bare name,
-            # which does not start with the root, and in a directory name it
-            # leaves a path under the root itself.
-            if (index($0, root) != 1) next
+            # Only a path under the directory being walked. A newline inside
+            # a name splits one path into two records, and the second is a
+            # fragment that would otherwise be opened relative to this
+            # process: a bare name, or, where the name ends in the newline, an
+            # absolute path of its own. Neither can begin with "<root>/" while
+            # the root is absolute, since a name holds no "/".
+            if ($0 != root && index($0, prefix) != 1) next
             base = $0; sub(/.*\//, "", base)
             for (m = 1; m <= n; m++) {
                 if (sd[m] in hit) continue

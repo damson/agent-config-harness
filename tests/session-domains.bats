@@ -48,6 +48,46 @@ signals_from() {
     [ -z "$output" ]
 }
 
+@test "session-domains: a relative directory cannot stand in for its own sibling" {
+    # A relative root is a prefix of its siblings' paths, so a fragment left by
+    # a newline in a directory name reads as a path under it.
+    p=$(make_project p)
+    mkdir -p "$p/$(printf 'x\np2')"
+    printf '{ "dependencies": { "express": "5.0.0" } }\n' > "$p/$(printf 'x\np2')/package.json"
+    mkdir -p "$PROJECTS/p2"
+    printf '{ "dependencies": { "express": "5.0.0" } }\n' > "$PROJECTS/p2/package.json"
+
+    signals_from "$PROJECTS" p
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "session-domains: a manifest the walk skips for size is not read anyway" {
+    # The size cap filters what the walk emits, so it means nothing unless
+    # every record the matcher acts on is a path the walk emitted.
+    p=$(make_project big)
+    { printf '{ "dependencies": { "express": "5.0.0" },\n'
+      yes '  "pad": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",' | head -n 25000
+      printf '  "end": 1 }\n'; } > "$p/package.json"
+    [ "$(wc -c < "$p/package.json")" -gt 1048576 ]
+    mkdir -p "$p/$(printf 'c\nbig')"
+    printf 'small\n' > "$p/$(printf 'c\nbig')/package.json"
+
+    signals_from "$PROJECTS" big
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "session-domains: a project reached through a symlink is matched" {
+    p=$(make_project real)
+    printf '{ "dependencies": { "fastify": "4.0.0" } }\n' > "$p/package.json"
+    ln -s "$p" "$PROJECTS/through-a-link"
+
+    signals_from "$PROJECTS" "$PROJECTS/through-a-link"
+    [ "$status" -eq 0 ]
+    [ "$output" = backend-node ]
+}
+
 @test "session-domains: a project whose path holds a backslash is still matched" {
     p=$(make_project 'back\slash')
     printf '{ "dependencies": { "express": "5.0.0" } }\n' > "$p/package.json"
