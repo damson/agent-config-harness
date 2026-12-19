@@ -121,7 +121,11 @@ EOF
     run_eval
     [ "$status" -eq 0 ]
     run cat "$STUB/args"
-    assert_contains "$output" "--safe-mode"
+    # Pinned to its position in the option list rather than matched anywhere in
+    # argv: a bare substring check also passes when the flag lands as another
+    # option's value, or after the prompt redirect where the CLI would not read
+    # it as a flag at all.
+    assert_contains "$output" "--print --safe-mode --model"
 }
 
 @test "eval pipeline: scored file content is fenced by scored-content markers" {
