@@ -194,7 +194,10 @@ manual steps run, and each one is invisible from the step before it.
    from the latest *published Release*, not the newest tag. A pushed tag with no
    Release leaves the gate reporting "the gate already runs <previous version>.
    Nothing to do", which reads as the pin being current.
-3. **Move the floating `v1`**, which `README.md` tells consumers to pin:
+3. **Move the floating `v1`**, which `README.md` tells consumers to pin, and
+   only for a stable `v1.x.y` release. A `v2.0.0` or a prerelease tag must leave
+   it where it is, or every consumer pinned at `@v1` is handed a major bump or a
+   release candidate by a tag that promised neither:
 
    ```bash
    git tag -f v1 "<promotion-commit>" && git push --force origin v1
@@ -206,8 +209,14 @@ manual steps run, and each one is invisible from the step before it.
    local ref can sit releases behind the remote and make a current tag look
    abandoned.
 
-Only after step 2 does a `Gate pin` run have anything to do, so dispatch it
-after publishing rather than before.
+**Do not reach for a manual `Gate pin` dispatch first.** The workflow already
+fires on the promotion push and again on `release: published`, and only the
+second of those can do anything: at push time the Release does not exist yet, so
+the run resolves no target and reports that the pin is current. Read both runs,
+and look for a pin pull request one of them already opened, before dispatching
+by hand. A dispatch recreates the branch and pushes it with `--force`
+(`gate-pin.yml:141` and `:152`), so it overwrites whatever was committed onto an
+open pin PR, review fixes included.
 
 ### After the release: bring `main` back
 
