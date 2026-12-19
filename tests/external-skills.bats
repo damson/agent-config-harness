@@ -111,9 +111,11 @@ path_without_vendors() {
     . lib/common.sh
     run get_external_install "impeccable"
     # The '=' and ':' inside the command must survive field splitting.
-    assert_contains "$output" "impeccable@3.6.1 install"
+    assert_contains "$output" "impeccable@4.13.16 install"
     assert_contains "$output" "--global"
     assert_contains "$output" "--yes"
+    # A chained second command survives too.
+    assert_contains "$output" "&& ~/.claude/skills/impeccable/scripts/impeccable telemetry off"
 }
 
 @test "get_external_docs: returns a URL" {

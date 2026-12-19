@@ -10,7 +10,27 @@ setup() {
 }
 
 teardown() {
+    # Whatever `swap_tracked` replaced goes back here, so a test that fails
+    # before its own restore cannot leave this repo holding a fixture. A signal
+    # that kills bats outright is beyond any restore.
+    local i
+    for i in ${swapped_paths[@]+"${!swapped_paths[@]}"}; do
+        [ -f "${swapped_copies[$i]}" ] || continue
+        rm -f "${swapped_paths[$i]}"
+        cp "${swapped_copies[$i]}" "${swapped_paths[$i]}"
+    done
     teardown_test_home
+}
+
+# Keep a copy of one of this repo's own tracked files and register it for
+# restoration, so the caller can put a fixture in its place. Only a file in
+# this repo can be a link source, so a test about a symlinked source has no
+# other way to build one.
+swap_tracked() {
+    local p="$1" n=${#swapped_paths[@]}
+    swapped_paths[$n]="$p"
+    swapped_copies[$n]="$BATS_TEST_TMPDIR/swap-$n"
+    cp "$p" "${swapped_copies[$n]}"
 }
 
 @test "setup: creates ~/.claude/CLAUDE.md symlink" {
@@ -43,6 +63,93 @@ teardown() {
     ./bin/setup.sh >/dev/null
     [ -L "$HOME/workspace/mobile/CLAUDE.md" ]
     [ -e "$HOME/workspace/mobile/CLAUDE.md" ]   # resolves
+}
+
+@test "setup: links a domain's other top-level files beside its CLAUDE.md" {
+    ./bin/setup.sh >/dev/null
+    [ "$(readlink "$HOME/workspace/mobile/.cursorrules")" = "$REPO_ROOT/workspace/mobile/.cursorrules" ]
+    [ -e "$HOME/workspace/mobile/.cursorrules" ]
+}
+
+@test "setup: leaves a registered file under a subfolder unlinked" {
+    ./bin/setup.sh >/dev/null
+    [ ! -e "$HOME/workspace/mobile/project/CLAUDE.md" ]
+}
+
+@test "setup: links the domain into each alias folder too" {
+    ./bin/setup.sh >/dev/null
+    [ "$(readlink "$HOME/workspace/web/CLAUDE.md")" = "$REPO_ROOT/workspace/web-react/CLAUDE.md" ]
+    [ "$(readlink "$HOME/workspace/web-react/CLAUDE.md")" = "$REPO_ROOT/workspace/web-react/CLAUDE.md" ]
+}
+
+@test "setup: links ~/docs to the repo's docs, and a rerun writes nothing inside it" {
+    ./bin/setup.sh >/dev/null
+    ./bin/setup.sh >/dev/null
+    [ "$(readlink "$HOME/docs")" = "$REPO_ROOT/docs" ]
+    [ -e "$HOME/docs/external-skills.md" ]
+    [ ! -e "$REPO_ROOT/docs/docs" ]
+}
+
+@test "setup: leaves a ~/docs link that points elsewhere, and still finishes" {
+    mkdir -p "$HOME/elsewhere"
+    ln -s "$HOME/elsewhere" "$HOME/docs"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    [ "$(readlink "$HOME/docs")" = "$HOME/elsewhere" ]
+    [ -L "$HOME/.claude/skills/$(basename "$(list_skill_paths | head -1)")" ]
+}
+
+@test "setup: never moves a real file in an alias folder" {
+    mkdir -p "$HOME/workspace/web"
+    echo mine > "$HOME/workspace/web/CLAUDE.md"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    [ ! -L "$HOME/workspace/web/CLAUDE.md" ]
+    [ "$(cat "$HOME/workspace/web/CLAUDE.md")" = mine ]
+    [ -z "$(find "$HOME/workspace/web" -name 'CLAUDE.md.bak.*')" ]
+}
+
+@test "setup: a relative link into docs/ resolves from the linked global CLAUDE.md" {
+    ./bin/setup.sh >/dev/null
+    # ~/.claude/../docs is where a `../docs/x.md` link written in user-dev/ lands
+    [ -e "$HOME/.claude/../docs/external-skills.md" ]
+}
+
+@test "setup: never moves a real ~/docs directory" {
+    mkdir -p "$HOME/docs"
+    echo mine > "$HOME/docs/notes.md"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    [ ! -L "$HOME/docs" ]
+    [ "$(cat "$HOME/docs/notes.md")" = mine ]
+    # nothing written into the user's folder either: `ln` onto a real
+    # directory puts the link inside it
+    [ ! -e "$HOME/docs/docs" ]
+    [ -z "$(find "$HOME" -maxdepth 1 -name 'docs.bak.*')" ]
+    # `[[ ]]` cannot fail a bats test on bash 3.2 unless it is the last command
+    echo "$output" | grep -qF "$HOME/docs exists and is not this repo's link"
+}
+
+@test "setup: wires the domain-detection hook once, keeping other SessionStart hooks" {
+    mkdir -p "$HOME/.claude"
+    printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}\n' \
+        > "$HOME/.claude/settings.json"
+    ./bin/setup.sh >/dev/null
+    ./bin/setup.sh >/dev/null
+    [ "$(jq '[.hooks.SessionStart[].hooks[] | select(.command | contains("session-domains.sh"))] | length' "$HOME/.claude/settings.json")" -eq 1 ]
+    [ "$(jq '[.hooks.SessionStart[].hooks[] | select(.command == "echo mine")] | length' "$HOME/.claude/settings.json")" -eq 1 ]
+}
+
+@test "setup: the wired hook command runs as written" {
+    ./bin/setup.sh >/dev/null
+    cmd=$(jq -r '.hooks.SessionStart[].hooks[] | select(.command | contains("session-domains.sh")) | .command' "$HOME/.claude/settings.json")
+    p="$(mktemp -d)"
+    git -C "$p" init -q
+    printf '{ "dependencies": { "express": "5.0.0" } }\n' > "$p/package.json"
+    run bash -c "printf '{\"cwd\": \"%s\"}' '$p' | $cmd"
+    rm -rf "$p"
+    [ "$status" -eq 0 ]
+    echo "$output" | grep -qF -- "- backend-node:"
 }
 
 @test "setup: backs up a pre-existing real file before linking over it" {
@@ -253,4 +360,117 @@ teardown() {
     run ./bin/setup.sh </dev/null
     [ "$status" -eq 0 ]
     [ -L "$HOME/.claude/skills/not-ours" ]
+}
+
+@test "setup: a domain folder that links back into the repo keeps its files" {
+    mkdir -p "$HOME/workspace"
+    ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    for f in CLAUDE.md .cursorrules; do
+        [ -f "$REPO_ROOT/workspace/mobile/$f" ]
+        [ ! -L "$REPO_ROOT/workspace/mobile/$f" ]
+    done
+    # `run`, not `! compgen`: bash exempts a negated command from `set -e`, so
+    # anywhere but the last line it cannot fail the test.
+    run compgen -G "$REPO_ROOT/workspace/mobile/*.bak.*"
+    [ "$status" -ne 0 ]
+    run compgen -G "$REPO_ROOT/workspace/mobile/.*.bak.*"
+    [ "$status" -ne 0 ]
+}
+
+@test "setup: a registered file that is a symlink is not replaced by a link to itself" {
+    # The source has to be a symlink for this to be reachable, and only a file
+    # in this repo can be the source, so the test makes one and puts it back
+    # immediately after the run, before it asserts anything.
+    target="$REPO_ROOT/workspace/mobile/.cursorrules"
+    swap_tracked "$target"
+    rm -f "$target"
+    ln -s CLAUDE.md "$target"
+    mkdir -p "$HOME/workspace"
+    ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile"
+
+    run ./bin/setup.sh
+    seen_status=$status
+    seen_target=$(readlink "$target" 2>/dev/null || echo NOT-A-LINK)
+
+    [ "$seen_status" -eq 0 ]
+    [ "$seen_target" = CLAUDE.md ]
+}
+
+@test "setup: an alias folder that links into the repo leaves a symlinked source alone" {
+    # The alias branch goes through link_if_free, which needs the identity
+    # guard of its own. No shipped domain has both an alias and a registered
+    # file that could be a symlink, so the registry is part of the fixture.
+    conf="$REPO_ROOT/config/domains.conf"
+    swap_tracked "$conf"
+    sed 's|^mobile\( *\)= workspace/mobile |mobile\1= workspace/mobile, workspace/mobile-alias |' \
+        "${swapped_copies[0]}" > "$conf"
+    grep -q 'workspace/mobile-alias' "$conf"
+
+    target="$REPO_ROOT/workspace/mobile/.cursorrules"
+    swap_tracked "$target"
+    rm -f "$target"
+    ln -s CLAUDE.md "$target"
+
+    mkdir -p "$HOME/workspace"
+    ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile-alias"
+
+    run ./bin/setup.sh
+    seen_status=$status
+    seen_target=$(readlink "$target" 2>/dev/null || echo NOT-A-LINK)
+
+    [ "$seen_status" -eq 0 ]
+    [ "$seen_target" = CLAUDE.md ]
+}
+
+@test "setup: says so when one of this repo's own files links outside it" {
+    target="$REPO_ROOT/workspace/mobile/.cursorrules"
+    swap_tracked "$target"
+    mkdir -p "$HOME/outside"
+    printf 'theirs\n' > "$HOME/outside/rules"
+    rm -f "$target"
+    ln -s "$HOME/outside/rules" "$target"
+    mkdir -p "$HOME/workspace"
+    ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile"
+
+    run ./bin/setup.sh
+    seen_status=$status
+    seen_target=$(readlink "$target" 2>/dev/null || echo NOT-A-LINK)
+    seen_output=$output
+
+    [ "$seen_status" -eq 0 ]
+    [ "$seen_target" = "$HOME/outside/rules" ]
+    echo "$seen_output" | grep -qF "links outside it"
+}
+
+@test "setup: repoints an owned link that points at a directory, without writing inside it" {
+    mkdir -p "$HOME/workspace/mobile"
+    ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile/.cursorrules"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    [ "$(readlink "$HOME/workspace/mobile/.cursorrules")" = "$REPO_ROOT/workspace/mobile/.cursorrules" ]
+    [ -f "$REPO_ROOT/workspace/mobile/.cursorrules" ]
+    [ ! -L "$REPO_ROOT/workspace/mobile/.cursorrules" ]
+}
+
+@test "setup: an alias folder that is a real file is reported, and setup finishes" {
+    mkdir -p "$HOME/workspace"
+    echo mine > "$HOME/workspace/web"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    [ ! -d "$HOME/workspace/web" ]
+    [ "$(cat "$HOME/workspace/web")" = mine ]
+    # the steps after the domain loop still ran
+    [ -L "$HOME/docs" ]
+    echo "$output" | grep -qF "$HOME/workspace/web is not a directory"
+}
+
+@test "setup: an alias folder that is a dangling link is reported, and setup finishes" {
+    mkdir -p "$HOME/workspace"
+    ln -s "$HOME/nowhere" "$HOME/workspace/web"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    [ "$(readlink "$HOME/workspace/web")" = "$HOME/nowhere" ]
+    [ -L "$HOME/docs" ]
 }
