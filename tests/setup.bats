@@ -59,6 +59,7 @@ teardown() {
     ./bin/setup.sh >/dev/null
     cmd=$(jq -r '.hooks.SessionStart[].hooks[] | select(.command | contains("session-domains.sh")) | .command' "$HOME/.claude/settings.json")
     p="$(mktemp -d)"
+    git -C "$p" init -q
     printf '{ "dependencies": { "express": "5.0.0" } }\n' > "$p/package.json"
     run bash -c "printf '{\"cwd\": \"%s\"}' '$p' | $cmd"
     rm -rf "$p"

@@ -35,9 +35,16 @@ fi
 [ -n "$cwd" ] || cwd="$PWD"
 [ -d "$cwd" ] || exit 0
 
-# The project is the repository the session sits in, or the folder itself.
-project=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || project="$cwd"
+# The project is the repository the session sits in. A session outside any
+# repository (a home folder, Downloads) is no project, and walking it would read
+# whatever sits there, so the hook stays silent.
+project=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
 project=$(cd "$project" 2>/dev/null && pwd -P) || exit 0
+
+# A clone's own config (core.worktree) can name a top level outside the clone.
+# Only a top level that contains the session is the project.
+here=$(cd "$cwd" 2>/dev/null && pwd -P) || exit 0
+case "$here/" in "$project"/*) ;; *) exit 0 ;; esac
 
 # The config repo describes the domains; it is not a project of any of them.
 [ "$project" = "$(cd "$REPO_ROOT" && pwd -P)" ] && exit 0

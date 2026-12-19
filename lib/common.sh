@@ -417,14 +417,15 @@ detect_domain() {
 # in the order the signals file lists them. A glob is looked for at the
 # project's root and up to two folders below, which covers a module
 # (app/build.gradle.kts) and a monorepo's packages (apps/web/package.json)
-# without walking the whole tree; dependency, build and VCS folders are pruned.
+# without walking the whole tree; dependency, build and VCS folders are pruned,
+# and a file of a megabyte or more is never read: no manifest is that large.
 # One walk and one awk pass serve every signal: a hook runs this at every
 # session start, so it must not fork per signal.
 list_matching_domains() {
     local dir="$1"
     [ -f "$DOMAIN_SIGNALS_CONF" ] || return 0
     find "$dir" -maxdepth 3 \( -name node_modules -o -name .git -o -name build \
-        -o -name dist -o -name .gradle \) -prune -o -type f -print 2>/dev/null |
+        -o -name dist -o -name .gradle \) -prune -o -type f -size -1024k -print 2>/dev/null |
     awk -v conf="$DOMAIN_SIGNALS_CONF" '
         # kcov-ignore-start
         function trim(t) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", t); return t }

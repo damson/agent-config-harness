@@ -241,3 +241,32 @@ make_project() {
     [ "$status" -eq 0 ]
     [ -z "$output" ]
 }
+
+@test "session-domains: a session outside any repository stays silent" {
+    dir="$PROJECTS/not-a-repo"
+    mkdir -p "$dir"
+    printf '{ "dependencies": { "next": "16.0.0", "react": "19.0.0" } }\n' > "$dir/package.json"
+    hook_in "$dir"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+}
+
+@test "session-domains: a clone whose core.worktree points elsewhere is not followed" {
+    p=$(make_project redirect)
+    elsewhere="$PROJECTS/elsewhere"
+    mkdir -p "$elsewhere"
+    printf '{ "dependencies": { "next": "16.0.0", "react": "19.0.0" } }\n' > "$elsewhere/package.json"
+    git -C "$p" config core.worktree "$elsewhere"
+    hook_in "$p"
+    [ "$status" -eq 0 ]
+    assert_not_contains "$output" "web-react"
+}
+
+@test "session-domains: a manifest of a megabyte or more is not read" {
+    p=$(make_project huge)
+    { printf '{ "dependencies": { "next": "16.0.0", "react": "19.0.0" },\n'
+      head -c 1100000 /dev/zero | tr '\0' ' '; printf '\n}\n'; } > "$p/package.json"
+    hook_in "$p"
+    [ "$status" -eq 0 ]
+    assert_not_contains "$output" "web-react"
+}
