@@ -196,8 +196,9 @@ fi
 # a relative link from that CLAUDE.md (to a guide, a gotchas file) resolves at
 # the linked path and not only inside this repo. A file under a subfolder
 # (`project/CLAUDE.md`) is a mirror of a project's own file, not something the
-# layer routes to, and stays unlinked. Each alias folder gets the same links as
-# the canonical one, so a project kept under an alias loads the domain too.
+# layer routes to, and stays unlinked. Each alias folder that is a real
+# directory, or absent, gets the same links as the canonical one, so a project
+# kept under an alias loads the domain too.
 for _domain in $(list_domains); do
     _ws=$(get_domain_workspace "$_domain")          # canonical subdir, e.g. workspace/mobile
     case "$_ws" in workspace/*) ;; *) continue ;; esac   # skip non-workspace domains
@@ -212,14 +213,21 @@ for _domain in $(list_domains); do
         # user keeps projects, so nothing of theirs there is moved.
         if [ "$_target" = "$_ws" ]; then _link=link_file; else _link=link_if_free; fi
         # An alias folder is the user's, so anything there that cannot hold the
-        # links is reported rather than touched: `mkdir -p` over a file or a
-        # dangling link fails, and under `set -e` that ends setup before the
-        # docs and skills steps.
-        if [ "$_target" != "$_ws" ] \
-            && { [ -e "$HOME/workspace/$_leaf" ] || [ -L "$HOME/workspace/$_leaf" ]; } \
-            && [ ! -d "$HOME/workspace/$_leaf" ]; then
-            log_warn "$HOME/workspace/$_leaf is not a directory; left as it is"
-            continue
+        # links is reported rather than touched. An alias folder that is itself
+        # a link is not followed, to a directory or not: the links would land
+        # in whatever folder it names. (~/workspace being a link is the user's
+        # layout, and every folder under it, canonical included, follows it.)
+        # A file fails `mkdir -p`, and under `set -e` that would end setup
+        # before the docs and skills steps.
+        if [ "$_target" != "$_ws" ]; then
+            if [ -L "$HOME/workspace/$_leaf" ]; then
+                log_warn "$HOME/workspace/$_leaf is a link; left as it is"
+                continue
+            fi
+            if [ -e "$HOME/workspace/$_leaf" ] && [ ! -d "$HOME/workspace/$_leaf" ]; then
+                log_warn "$HOME/workspace/$_leaf is not a directory; left as it is"
+                continue
+            fi
         fi
         mkdir -p "$HOME/workspace/$_leaf"
         "$_link" "$REPO_ROOT/$_ws/CLAUDE.md" "$HOME/workspace/$_leaf/CLAUDE.md"

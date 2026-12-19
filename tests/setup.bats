@@ -399,9 +399,10 @@ swap_tracked() {
 }
 
 @test "setup: an alias folder that links into the repo leaves a symlinked source alone" {
-    # The alias branch goes through link_if_free, which needs the identity
-    # guard of its own. No shipped domain has both an alias and a registered
-    # file that could be a symlink, so the registry is part of the fixture.
+    # The alias folder here is a link into the repo, so setup skips it as a
+    # link and the source must come out untouched. No shipped domain has both
+    # an alias and a registered file that could be a symlink, so the registry
+    # is part of the fixture.
     conf="$REPO_ROOT/config/domains.conf"
     swap_tracked "$conf"
     sed 's|^mobile\( *\)= workspace/mobile |mobile\1= workspace/mobile, workspace/mobile-alias |' \
@@ -466,6 +467,17 @@ swap_tracked() {
     echo "$output" | grep -qF "$HOME/workspace/web is not a directory"
 }
 
+@test "setup: an alias folder that links to a directory elsewhere is reported, and nothing is written there" {
+    mkdir -p "$HOME/workspace" "$HOME/elsewhere"
+    ln -s "$HOME/elsewhere" "$HOME/workspace/web"
+    run ./bin/setup.sh
+    [ "$status" -eq 0 ]
+    [ "$(readlink "$HOME/workspace/web")" = "$HOME/elsewhere" ]
+    [ -z "$(ls -A "$HOME/elsewhere")" ]
+    [ -L "$HOME/docs" ]
+    echo "$output" | grep -qF "$HOME/workspace/web is a link"
+}
+
 @test "setup: an alias folder that is a dangling link is reported, and setup finishes" {
     mkdir -p "$HOME/workspace"
     ln -s "$HOME/nowhere" "$HOME/workspace/web"
@@ -473,4 +485,5 @@ swap_tracked() {
     [ "$status" -eq 0 ]
     [ "$(readlink "$HOME/workspace/web")" = "$HOME/nowhere" ]
     [ -L "$HOME/docs" ]
+    echo "$output" | grep -qF "$HOME/workspace/web is a link"
 }
