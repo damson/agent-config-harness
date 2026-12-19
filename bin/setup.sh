@@ -80,16 +80,37 @@ refuse_foreign_link() {
 Run 'just setup' from that repo, or re-run with AGENT_SETUP_FORCE=1 to take over."
 }
 
+# True when the two paths name the same directory entry, which is what
+# ~/workspace/<domain> linking into this repo produces. Writing there would
+# back the source away, or, where the source is itself a symlink, replace it
+# with a link to itself. The entries are compared, not what they resolve to:
+# a link that merely points at the source is a different entry and is
+# rewritten as usual.
+same_entry() {
+    local a="$1" b="$2" adir bdir
+    adir=$(cd "${a%/*}" 2>/dev/null && pwd -P) || adir=""
+    bdir=$(cd "${b%/*}" 2>/dev/null && pwd -P) || bdir=""
+    [ -n "$adir" ] && [ "$adir/${a##*/}" = "$bdir/${b##*/}" ]
+}
+
+# A skip hides nothing except one case: a source that is a link out of this
+# repo, which the foreign-link refusal would otherwise have reported. An `if`
+# with no else returns 0, so a caller under `set -e` is safe.
+warn_if_foreign_source() {
+    if [ -L "$1" ] && ! link_is_owned "$1"; then
+        log_warn "$1 is this repo's own file and links outside it; left as it is"
+    fi
+}
+
 link_file() {
-    local src="$1" dest="$2" backup sdir ddir
-    # The destination can BE the source, when ~/workspace/<domain> links into
-    # this repo. Writing there backs the source away, or, where the source is
-    # itself a symlink, replaces it with a link to itself. Compare the
-    # directory entries rather than what they resolve to: a link that merely
-    # points at the source is a different entry, and is repointed below.
-    sdir=$(cd "${src%/*}" 2>/dev/null && pwd -P) || sdir=""
-    ddir=$(cd "${dest%/*}" 2>/dev/null && pwd -P) || ddir=""
-    if [ -n "$sdir" ] && [ "$sdir/${src##*/}" = "$ddir/${dest##*/}" ]; then return 0; fi
+    local src="$1" dest="$2" backup
+    # `-ef` as well, which catches a hard link to the source under another
+    # name: the entries differ there, and backing one up is not this script's
+    # business either.
+    if same_entry "$src" "$dest" || { [ ! -L "$dest" ] && [ "$src" -ef "$dest" ]; }; then
+        warn_if_foreign_source "$src"
+        return 0
+    fi
     if [ -e "$dest" ] && [ ! -L "$dest" ]; then
         backup="$dest.bak.$(date '+%Y%m%d-%H%M%S')"
         mv "$dest" "$backup"
@@ -107,6 +128,13 @@ link_file() {
 # where link_file's backup would move the user's own file aside.
 link_if_free() {
     local src="$1" dest="$2"
+    # An alias folder can link into this repo too, and then the destination is
+    # the source: the ownership test below passes, because the source resolves
+    # inside the repo, and `ln` would replace it with a link to itself.
+    if same_entry "$src" "$dest"; then
+        warn_if_foreign_source "$src"
+        return 0
+    fi
     if [ -e "$dest" ] || [ -L "$dest" ]; then
         if ! link_is_owned "$dest"; then
             log_warn "$dest is not this repo's; left as it is"

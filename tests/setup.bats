@@ -10,6 +10,13 @@ setup() {
 }
 
 teardown() {
+    # A test that swaps one of this repo's own tracked files for a fixture
+    # records it in these two, so an aborted or failed test does not leave the
+    # repo changed. A signal that kills bats outright is beyond any restore.
+    if [ -n "${swapped_path:-}" ] && [ -f "${swapped_copy:-}" ]; then
+        rm -f "$swapped_path"
+        cp "$swapped_copy" "$swapped_path"
+    fi
     teardown_test_home
 }
 
@@ -363,22 +370,60 @@ teardown() {
     # The source has to be a symlink for this to be reachable, and only a file
     # in this repo can be the source, so the test makes one and puts it back
     # immediately after the run, before it asserts anything.
-    orig="$REPO_ROOT/workspace/mobile/.cursorrules"
-    cp "$orig" "$BATS_TEST_TMPDIR/cursorrules.orig"
-    rm -f "$orig"
-    ln -s CLAUDE.md "$orig"
+    swapped_path="$REPO_ROOT/workspace/mobile/.cursorrules"
+    swapped_copy="$BATS_TEST_TMPDIR/cursorrules.orig"
+    cp "$swapped_path" "$swapped_copy"
+    rm -f "$swapped_path"
+    ln -s CLAUDE.md "$swapped_path"
     mkdir -p "$HOME/workspace"
     ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile"
 
     run ./bin/setup.sh
     seen_status=$status
-    seen_target=$(readlink "$orig" 2>/dev/null || echo NOT-A-LINK)
-
-    rm -f "$orig"
-    cp "$BATS_TEST_TMPDIR/cursorrules.orig" "$orig"
+    seen_target=$(readlink "$swapped_path" 2>/dev/null || echo NOT-A-LINK)
 
     [ "$seen_status" -eq 0 ]
     [ "$seen_target" = CLAUDE.md ]
+}
+
+@test "setup: an alias folder that links into the repo leaves a symlinked source alone" {
+    # The alias branch takes link_if_free rather than link_file, so it needs
+    # the identity guard of its own. web-react is the domain with an alias.
+    swapped_path="$REPO_ROOT/workspace/web-react/CLAUDE.md"
+    swapped_copy="$BATS_TEST_TMPDIR/web-react-claude.orig"
+    cp "$swapped_path" "$swapped_copy"
+    rm -f "$swapped_path"
+    ln -s ../mobile/CLAUDE.md "$swapped_path"
+    mkdir -p "$HOME/workspace"
+    ln -s "$REPO_ROOT/workspace/web-react" "$HOME/workspace/web"
+
+    run ./bin/setup.sh
+    seen_status=$status
+    seen_target=$(readlink "$swapped_path" 2>/dev/null || echo NOT-A-LINK)
+
+    [ "$seen_status" -eq 0 ]
+    [ "$seen_target" = ../mobile/CLAUDE.md ]
+}
+
+@test "setup: says so when one of this repo's own files links outside it" {
+    swapped_path="$REPO_ROOT/workspace/mobile/.cursorrules"
+    swapped_copy="$BATS_TEST_TMPDIR/cursorrules.orig"
+    cp "$swapped_path" "$swapped_copy"
+    mkdir -p "$HOME/outside"
+    printf 'theirs\n' > "$HOME/outside/rules"
+    rm -f "$swapped_path"
+    ln -s "$HOME/outside/rules" "$swapped_path"
+    mkdir -p "$HOME/workspace"
+    ln -s "$REPO_ROOT/workspace/mobile" "$HOME/workspace/mobile"
+
+    run ./bin/setup.sh
+    seen_status=$status
+    seen_target=$(readlink "$swapped_path" 2>/dev/null || echo NOT-A-LINK)
+    seen_output=$output
+
+    [ "$seen_status" -eq 0 ]
+    [ "$seen_target" = "$HOME/outside/rules" ]
+    echo "$seen_output" | grep -qF "links outside it"
 }
 
 @test "setup: repoints an owned link that points at a directory, without writing inside it" {
