@@ -209,11 +209,18 @@ manual steps run, and each one is invisible from the step before it.
    Point it at the commit the release's own tag resolves to, never at a
    promotion commit read from elsewhere, because a tag that moved after the
    promotion makes those two different and `v1` would then carry code the
-   release does not:
+   release does not. **Resolve that tag from the remote, not with a local
+   `git rev-parse`**, for the same reason the paragraph below gives for reading
+   `v1`: a tag that already exists locally is not updated by `git fetch --tags`,
+   so a local read can name the commit the release has since moved off, which is
+   the outcome this step exists to prevent. `/commits/<tag>` answers with the
+   commit for an annotated tag and a lightweight one alike, where reading the ref
+   hands back an annotated tag's own object instead:
 
    ```bash
-   rel=v1.8.0                                     # the tag being released
-   git tag -f v1 "$(git rev-parse "${rel}^{commit}")" && git push --force origin v1
+   rel=v1.9.0                                     # the tag being released
+   sha=$(gh api "repos/{owner}/{repo}/commits/${rel}" --jq .sha)
+   git tag -f v1 "$sha" && git push --force origin v1
    ```
 
    A maintainer runs this by hand. An agent does not move a floating tag or
@@ -243,10 +250,18 @@ made onto an open pin PR is lost to the next run of any trigger, review fixes
 included. Checking for the PR first does not prevent that; finishing or closing
 it does.
 
-Dispatch by hand only when the release run failed before opening a pin PR, which
-is usually the token preflight, and only once it has finished: `concurrency:
-gate-pin` with `cancel-in-progress: false` queues a dispatch behind the release
-run, and it force-pushes over the PR that run just opened.
+Where the release run failed before opening a pin PR, which is usually the token
+preflight, **re-run that run rather than dispatching a new one**
+(`gh run rerun <id>`), and read `GATE_TAG` in the job's log before trusting the
+result. A dispatched run arrives carrying neither input: `gate-pin.yml:113-114`
+sets `GATE_FOR_COMMIT` only on `push` and `GATE_TAG` only on `release`, so
+`bin/bump-gate-pin.sh:92` falls back to `repos/<repo>/releases/latest`, and that
+endpoint omits prereleases. The pin then follows the newest ordinary release
+instead of the one being recovered, and reports success doing it.
+
+Either way, wait for the release run to finish first: `concurrency: gate-pin`
+with `cancel-in-progress: false` queues the second run behind it, and it
+force-pushes over the PR that run just opened.
 
 ### After the release: bring `main` back
 
