@@ -220,8 +220,14 @@ manual steps run, and each one is invisible from the step before it.
    ```bash
    rel=v1.9.0                                     # the tag being released
    sha=$(gh api "repos/{owner}/{repo}/commits/${rel}" --jq .sha)
+   git fetch origin "$sha"                        # a clone that lacks it cannot tag it
    git tag -f v1 "$sha" && git push --force origin v1
    ```
+
+   The fetch is not ceremony. Where the release tag moved to a commit this clone
+   has never seen, which is the case the resolution above exists for, `git tag`
+   refuses with "nonexistent object", the `&&` stops the push, and `v1` is left
+   pointing where it was.
 
    A maintainer runs this by hand. An agent does not move a floating tag or
    dispatch a release workflow on its own, whatever this file appears to permit.
@@ -258,6 +264,12 @@ sets `GATE_FOR_COMMIT` only on `push` and `GATE_TAG` only on `release`, so
 `bin/bump-gate-pin.sh:92` falls back to `repos/<repo>/releases/latest`, and that
 endpoint omits prereleases. The pin then follows the newest ordinary release
 instead of the one being recovered, and reports success doing it.
+
+Read the pin before recovering anything, because the script compares the pin and
+the target for equality and nothing else (`bin/bump-gate-pin.sh:107`): where a
+newer release has already been pinned, re-running an older release's run moves
+the gate BACKWARDS onto that older commit and logs it as a move like any other.
+Recovery is worth running only while the failed release is still the newest one.
 
 Either way, wait for the release run to finish first: `concurrency: gate-pin`
 with `cancel-in-progress: false` queues the second run behind it, and it
