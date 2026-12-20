@@ -220,17 +220,30 @@ manual steps run, and each one is invisible from the step before it.
    ```bash
    rel=v1.9.0                                     # the tag being released
    sha=$(gh api "repos/{owner}/{repo}/commits/${rel}" --jq .sha)
-   git fetch origin "$sha"                        # a clone that lacks it cannot tag it
-   git tag -f v1 "$sha" && git push --force origin v1
+   git fetch origin main "$sha"                   # a clone that lacks it cannot tag it
+   if git merge-base --is-ancestor "$sha" origin/main; then
+     git tag -f v1 "$sha" && git push --force origin v1
+   else
+     echo "$rel is not on main: leaving v1 alone"
+   fi
    ```
 
-   The fetch is not ceremony. Where the release tag moved to a commit this clone
-   has never seen, which is the case the resolution above exists for, `git tag`
+   The fetch is not ceremony. Where the release tag names a commit this clone has
+   never seen, which is the case the resolution above exists for, `git tag`
    refuses with "nonexistent object", the `&&` stops the push, and `v1` is left
    pointing where it was.
 
-   A maintainer runs this by hand. An agent does not move a floating tag or
-   dispatch a release workflow on its own, whatever this file appears to permit.
+   The ancestry test is there because the fetch removes that refusal, and it was
+   the only thing standing between a misplaced release tag and the ref consumers
+   pin by name. `commits/<tag>` answers for any commit the repository can reach,
+   a pull request's and a fork's included, so the check asks the question the
+   resolution does not: is this the released branch's own history.
+
+   A maintainer runs this by hand. An agent does not move a floating tag, and
+   does not start a release workflow on its own, by dispatching one or by
+   re-running one, whatever this file appears to permit: a re-run relaunches the
+   same privileged job, which force-pushes the pin branch under the release
+   token.
 
    It is a lightweight tag, and nothing moves it for you. Read where it points
    with `git ls-remote --tags origin v1`, never with a local `git tag` listing:
@@ -265,13 +278,16 @@ sets `GATE_FOR_COMMIT` only on `push` and `GATE_TAG` only on `release`, so
 endpoint omits prereleases. The pin then follows the newest ordinary release
 instead of the one being recovered, and reports success doing it.
 
-Read the pin before recovering anything, because the script compares the pin and
-the target for equality and nothing else (`bin/bump-gate-pin.sh:107`): where a
-newer release has already been pinned, re-running an older release's run moves
-the gate BACKWARDS onto that older commit and logs it as a move like any other.
-Recovery is worth running only while the failed release is still the newest one.
+Read the pin before recovering anything. It is the `uses:` line the script
+rewrites (`.github/workflows/config-eval.yml:129`), and the script compares that
+pin against its target for equality and nothing else (`bin/bump-gate-pin.sh:107`).
+So where a newer release has already been pinned, re-running an older release's
+run moves the gate BACKWARDS onto that older commit and logs it as a move like
+any other. Recovery is worth running only while the failed release is still the
+newest one.
 
-Either way, wait for the release run to finish first: `concurrency: gate-pin`
+Whichever route the recovery takes, wait for the release run to finish first:
+`concurrency: gate-pin`
 with `cancel-in-progress: false` queues the second run behind it, and it
 force-pushes over the PR that run just opened.
 
