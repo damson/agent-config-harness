@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-21T09:45:20Z",
+  "domain": "data-extraction",
+  "git_hash": "b7ad5f1",
+  "scores": {
+    "clarity": 4,
+    "conciseness": 5,
+    "completeness": 3,
+    "consistency": 4,
+    "actionability": 3
+  },
+  "total": 19,
+  "percentage": 76,
+  "grade": "C",
+  "rubric_version": 2
+}
