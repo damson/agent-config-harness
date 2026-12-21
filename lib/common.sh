@@ -71,14 +71,24 @@ require() {
 # A path whose parent does not exist is returned as given, dot-dots included,
 # and a caller testing containment refuses those rather than trusting them.
 canonical_entry() {
-    local p="$1" dir
+    local p="$1" dir base phys
+    # A command substitution drops every trailing newline, and a path component
+    # may end in one. `dirname`, `basename` and `pwd` each print exactly one
+    # terminator of their own, so a sentinel plus one strip gives the name as
+    # stored; without it, a directory called `dir<newline>` is read as `dir`,
+    # which may be a different entry altogether. (`readlink` is the exception
+    # that cannot be read this way on BSD, so nothing here depends on it.)
+    dir=$(dirname "$p"; printf x); dir=${dir%x}; dir=${dir%$'\n'}
+    base=$(basename "$p"; printf x); base=${base%x}; base=${base%$'\n'}
+
     # `cd -P`, not a bare cd: the shell's default is LOGICAL, so `cd alias/..`
     # normalises the dot-dot against the current path and lands in the link's
     # parent rather than in the physical parent of what it points at. `pwd -P`
     # then prints that wrong directory faithfully. Anything deciding where a
     # path really is has to traverse the way the kernel does.
-    if dir="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)"; then
-        printf '%s/%s' "$dir" "$(basename "$p")"
+    if phys=$(cd -P "$dir" 2>/dev/null && pwd -P && printf x); then
+        phys=${phys%x}; phys=${phys%$'\n'}
+        printf '%s/%s' "$phys" "$base"
     else
         printf '%s' "$p"
     fi

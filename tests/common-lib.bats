@@ -512,16 +512,33 @@ setup() {
     rm -rf "$tmp"
 }
 
-@test "resolve_link_chain: never returns a path that is itself a link" {
+@test "resolve_link_chain: reads a directory name that ends in a newline as stored" {
     local tmp
     tmp=$(cd "$(mktemp -d)" && pwd -P)
     mkdir -p "$tmp/proj/dir"$'\n' "$tmp/proj/dir"
     printf 'outside\n' > "$tmp/outside.md"
     printf 'inside\n' > "$tmp/proj/dir"$'\n'"/settings.json"
-    # The trimmed neighbour of the newline directory is a link out of the tree.
-    # Canonicalising last would hand that link back as a checked path.
+    # The trimmed neighbour of the newline directory is a link out of the tree,
+    # so a resolver that loses the newline names that link instead of the file
+    # the kernel reads.
     ln -s "$tmp/outside.md" "$tmp/proj/dir/settings.json"
     ln -s "$tmp/proj/dir"$'\n' "$tmp/proj/.claude"
+    run resolve_link_chain "$tmp/proj/.claude/settings.json"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/proj/dir"$'\n'"/settings.json" ]
+    [ "$(cat "$output")" = "inside" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_chain: keeps going when canonicalizing lands on a link" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/proj/real"
+    printf 'outside\n' > "$tmp/outside.md"
+    # The parent is a link INSIDE the tree and the leaf is a link out of it, so
+    # the first canonical form is itself a link and has to be followed.
+    ln -s "$tmp/outside.md" "$tmp/proj/real/settings.json"
+    ln -s "$tmp/proj/real" "$tmp/proj/.claude"
     run resolve_link_chain "$tmp/proj/.claude/settings.json"
     [ "$status" -eq 0 ]
     [ "$output" = "$tmp/outside.md" ]

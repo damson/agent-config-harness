@@ -510,6 +510,31 @@ synced_blob() {
     run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
+    # The project's own file is what the kernel reads through that path, so it
+    # syncs; what must never appear is the file the trimmed neighbour links to.
+    assert_not_contains "$(synced_blob claude-settings.json)" "$token"
+    assert_contains "$(synced_blob claude-settings.json)" '"inside"'
+}
+
+@test "sync-back: a leaf that links out from a linked directory inside the project is refused" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .claude/settings.json>claude-settings.json\n' \
+        > "$CONSUMER/config/domains.conf"
+    printf '{"old":true}\n' > "$CONSUMER/workspace/acme/claude-settings.json"
+    git -C "$CONSUMER" add workspace/acme/claude-settings.json
+    git -C "$CONSUMER" commit -qm "add claude-settings.json"
+    local token
+    token="SECRET-$(printf 'TOKEN')-ghi"
+    printf '{"token":"%s"}\n' "$token" > "$FIX/elsewhere.json"
+    # Both links are needed: the parent stays inside, so containment on the
+    # first canonical form says yes, and the leaf is what leaves.
+    mkdir -p "$PROJ/real"
+    ln -s "$FIX/elsewhere.json" "$PROJ/real/settings.json"
+    ln -s "$PROJ/real" "$PROJ/.claude"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
     assert_contains "$output" "skip (reaches outside the project): settings.json"
     assert_not_contains "$(synced_blob claude-settings.json)" "$token"
 }

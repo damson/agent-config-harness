@@ -30,7 +30,9 @@ BASE="${SYNC_BASE:-develop}"
 # Containment is tested against the project's PHYSICAL path: on macOS a
 # /var project reaches the same files as /private/var, and a prefix test
 # between the two forms answers "outside" for a link that never left.
-PROJECT_ROOT=$(cd -P "$PROJECT_PATH" && pwd -P)
+PROJECT_ROOT=$(cd -P "$PROJECT_PATH" && pwd -P && printf x)
+PROJECT_ROOT=${PROJECT_ROOT%x}
+PROJECT_ROOT=${PROJECT_ROOT%$'\n'}
 
 domain=$(detect_domain "$PROJECT_PATH") || log_error "Could not determine domain for $PROJECT_PATH"
 ws=$(get_domain_workspace "$domain")
