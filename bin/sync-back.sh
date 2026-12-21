@@ -51,7 +51,7 @@ log_info "Detected domain: $domain (→ $ws)"
 copy_file() {
     local src_in_project="$1"
     local dest_in_repo="$2"
-    local target_inside
+    local target_inside final
 
     if [ ! -e "$src_in_project" ]; then
         log_warn "skip (not in project): $(basename "$src_in_project")"
@@ -69,17 +69,28 @@ copy_file() {
             return 1
         fi
 
-        # Otherwise only a link that stays inside the project may be copied. A
-        # dot-dot that survived resolution means the target's parent does not
-        # exist, so containment cannot be proven and the link is refused with
-        # the rest.
-        case "$target" in
-            *"/../"*|*"/..") target_inside=0 ;;
-            "$PROJECT_ROOT"/*) target_inside=1 ;;
-            *) target_inside=0 ;;
-        esac
+        # Otherwise only a link whose chain ENDS at a regular file inside the
+        # project may be copied. The end, not this first hop: a link to a
+        # neighbour that is itself a link out of the project passes a one-hop
+        # test, and `cp` follows the whole chain regardless. A dot-dot that
+        # survived resolution means a parent on the way is gone, so containment
+        # cannot be proven, and a chain that does not settle is refused too.
+        if final=$(resolve_link_chain "$src_in_project"); then
+            case "$final" in
+                *"/../"*|*"/..") target_inside=0 ;;
+                "$PROJECT_ROOT"/*) if [ -f "$final" ]; then target_inside=1; else target_inside=0; fi ;;
+                *) target_inside=0 ;;
+            esac
+        else
+            # Fail closed. The kernel normally refuses an over-long or looping
+            # chain before this script sees it, which the `-e` test above
+            # reports as "not in project"; this arm is what keeps a chain the
+            # resolver cannot settle from being copied if it ever gets here.
+            final="$target (chain does not settle)"
+            target_inside=0
+        fi
         if [ "$target_inside" -eq 0 ]; then
-            log_warn "skip (symlink leaves the project): $(basename "$src_in_project") → $target"
+            log_warn "skip (symlink leaves the project): $(basename "$src_in_project") → $final"
             return 1
         fi
     fi

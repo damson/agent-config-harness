@@ -463,3 +463,36 @@ setup() {
     [ "$output" = "$tmp/real/file.md" ]
     rm -rf "$tmp"
 }
+
+@test "resolve_link_chain: follows every hop to the file the chain ends at" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    printf 'x\n' > "$tmp/end.md"
+    ln -s "end.md" "$tmp/mid.md"
+    ln -s "mid.md" "$tmp/start.md"
+    run resolve_link_chain "$tmp/start.md"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/end.md" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_chain: a loop answers non-zero instead of spinning" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    ln -s "b" "$tmp/a"
+    ln -s "a" "$tmp/b"
+    run resolve_link_chain "$tmp/a"
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_chain: a plain file is its own answer" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    printf 'x\n' > "$tmp/file.md"
+    run resolve_link_chain "$tmp/file.md"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/file.md" ]
+    rm -rf "$tmp"
+}

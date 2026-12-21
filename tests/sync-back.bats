@@ -372,3 +372,41 @@ synced_blob() {
     assert_contains "$output" "synced: .cursorrules"
     assert_contains "$(synced_blob .cursorrules)" "Project rule."
 }
+
+@test "sync-back: a link through a sibling that leaves the project is refused" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    local token
+    token="SECRET-$(printf 'TOKEN')-456"
+    printf '%s\n' "$token" > "$FIX/elsewhere.md"
+    # Two hops. The first lands on a neighbour inside the project, so every
+    # one-hop containment test says yes, and `cp` follows the rest.
+    ln -s "$FIX/elsewhere.md" "$PROJ/inner.md"
+    ln -s "inner.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (symlink leaves the project): .cursorrules"
+    # The warning names where the chain ENDS, which is the file the project had
+    # no business publishing.
+    assert_contains "$output" "elsewhere.md"
+    assert_not_contains "$(synced_blob .cursorrules)" "$token"
+}
+
+@test "sync-back: a link to a directory inside the project is refused, not copied" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    mkdir -p "$PROJ/notes"
+    # Inside the project and not a regular file: `cp` without -r would end the
+    # whole run here, before any other managed file was looked at.
+    ln -s "notes" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (symlink leaves the project): .cursorrules"
+    [ "$(synced_blob .cursorrules)" = "# rules" ]
+}

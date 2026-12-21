@@ -93,6 +93,26 @@ resolve_link_target() {
     canonical_entry "$target"
 }
 
+# resolve_link_chain <path> — the path a chain of symlinks ENDS at, resolved
+# one hop at a time. Non-zero, printing nothing, when the chain does not settle
+# within the hop limit, which is what a loop looks like from here.
+#
+# One hop answers "where does this link point"; a containment question needs
+# this instead, because a link to a neighbour that is itself a link out of the
+# tree satisfies every one-hop test, and anything that reads the file, `cp`
+# included, follows the whole chain anyway.
+resolve_link_chain() {
+    local p="$1" hops=0
+    while [ -L "$p" ] && [ "$hops" -lt 32 ]; do
+        p=$(resolve_link_target "$p")
+        hops=$((hops + 1))
+    done
+    if [ -L "$p" ]; then
+        return 1
+    fi
+    canonical_entry "$p"
+}
+
 # ── Registry Reader ───────────────────────────────────────
 # Each function trims whitespace; comments (#) and blank lines are ignored.
 
