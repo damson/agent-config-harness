@@ -29,24 +29,11 @@ log_info "Starting AI Setup..."
 # consumer repo vendoring the harness. Repointing it here would silently swap
 # real config for the shipped example templates — the run must be made from
 # that repo instead (its own `just setup` is also the recovery).
-# Ownership is judged on RESOLVED paths: readlink returns the stored string,
-# which would let `$REPO_ROOT/../elsewhere` wear an owned prefix and would
-# make an owned-but-relative target look foreign. Absolutize against the
-# link's own directory and canonicalize the parent where it exists; a target
-# whose parent is gone is judged as stored (and its dot-dots refused below).
-resolve_link_target() {
-    local dest="$1" target dir
-    target="$(readlink "$dest")"
-    case "$target" in
-        /*) : ;;
-        *) target="$(dirname "$dest")/$target" ;;
-    esac
-    if dir="$(cd "$(dirname "$target")" 2>/dev/null && pwd -P)"; then
-        printf '%s/%s' "$dir" "$(basename "$target")"
-    else
-        printf '%s' "$target"
-    fi
-}
+# Ownership is judged on RESOLVED paths, which `resolve_link_target` in
+# lib/common.sh produces: readlink returns the stored string, which would let
+# `$REPO_ROOT/../elsewhere` wear an owned prefix and would make an
+# owned-but-relative target look foreign. A target whose parent is gone comes
+# back as stored, and its dot-dots are refused below.
 
 OWNED_REPO_ROOT="$(cd "$REPO_ROOT" && pwd -P)"
 OWNED_HARNESS_ROOT="$(cd "$HARNESS_ROOT" && pwd -P)"
