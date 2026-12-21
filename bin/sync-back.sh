@@ -30,7 +30,9 @@ BASE="${SYNC_BASE:-develop}"
 # Containment is tested against the project's PHYSICAL path: on macOS a
 # /var project reaches the same files as /private/var, and a prefix test
 # between the two forms answers "outside" for a link that never left.
-PROJECT_ROOT=$(cd "$PROJECT_PATH" && pwd -P)
+PROJECT_ROOT=$(cd -P "$PROJECT_PATH" && pwd -P && printf x)
+PROJECT_ROOT=${PROJECT_ROOT%x}
+PROJECT_ROOT=${PROJECT_ROOT%$'\n'}
 
 domain=$(detect_domain "$PROJECT_PATH") || log_error "Could not determine domain for $PROJECT_PATH"
 ws=$(get_domain_workspace "$domain")
@@ -55,6 +57,15 @@ copy_file() {
     local dest_in_repo="$2"
     local target_inside final
     local source_file="$src_in_project"
+
+    # A link that does not resolve fails `-e` as surely as an absent file, and
+    # the two mean different things: one is a file this project does not keep,
+    # the other is a managed name pointing at nothing. Only the first is
+    # harmless, so only the first answers 1.
+    if [ -L "$src_in_project" ] && [ ! -e "$src_in_project" ]; then
+        log_warn "skip (link does not resolve): $(basename "$src_in_project") → $(readlink "$src_in_project")"
+        return 2
+    fi
 
     if [ ! -e "$src_in_project" ]; then
         log_warn "skip (not in project): $(basename "$src_in_project")"
@@ -124,8 +135,10 @@ copy_file() {
     # count the file as synced. A missing destination directory in the config
     # repo is the realistic way this happens.
     if ! cp "$source_file" "$dest_in_repo"; then
+        # 2, not 1: a file that failed to copy is a file this sync does not
+        # carry, and the summary has to say so rather than report a match.
         log_warn "skip (copy failed): $(basename "$src_in_project")"
-        return 1
+        return 2
     fi
     log_ok "synced: $(basename "$src_in_project")"
 }
@@ -160,7 +173,7 @@ if [ "$synced_any" -eq 0 ]; then
     # nothing because everything was refused is the one line a reader would
     # take as an all-clear.
     if [ "$refused_any" -eq 1 ]; then
-        log_warn "Nothing synced: every change was refused. Read the skips above."
+        log_warn "Nothing synced: every managed file was skipped for a reason above, not because it matched."
     else
         log_info "Nothing to sync — all files match."
     fi
@@ -168,7 +181,7 @@ if [ "$synced_any" -eq 0 ]; then
 fi
 
 if [ "$refused_any" -eq 1 ]; then
-    log_warn "Some files were refused and are NOT in this sync. Read the skips above."
+    log_warn "Some managed files were not carried into this sync. Read the skips above."
 fi
 
 # ── Git flow: branch, commit, PR ──

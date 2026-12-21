@@ -496,3 +496,51 @@ setup() {
     [ "$output" = "$tmp/file.md" ]
     rm -rf "$tmp"
 }
+
+@test "canonical_entry: resolves a parent physically, not by trimming dot-dots" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/nested/deep"
+    printf 'neighbour\n' > "$tmp/rules.md"
+    printf 'real\n' > "$tmp/nested/rules.md"
+    ln -s "$tmp/nested/deep" "$tmp/alias"
+    # A logical `cd` normalises `alias/..` against the current path and lands in
+    # the link's own parent, naming the neighbour. The kernel walks the link.
+    run canonical_entry "$tmp/alias/../rules.md"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/nested/rules.md" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_chain: reads a directory name that ends in a newline as stored" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/proj/dir"$'\n' "$tmp/proj/dir"
+    printf 'outside\n' > "$tmp/outside.md"
+    printf 'inside\n' > "$tmp/proj/dir"$'\n'"/settings.json"
+    # The trimmed neighbour of the newline directory is a link out of the tree,
+    # so a resolver that loses the newline names that link instead of the file
+    # the kernel reads.
+    ln -s "$tmp/outside.md" "$tmp/proj/dir/settings.json"
+    ln -s "$tmp/proj/dir"$'\n' "$tmp/proj/.claude"
+    run resolve_link_chain "$tmp/proj/.claude/settings.json"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/proj/dir"$'\n'"/settings.json" ]
+    [ "$(cat "$output")" = "inside" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_chain: keeps going when canonicalizing lands on a link" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/proj/real"
+    printf 'outside\n' > "$tmp/outside.md"
+    # The parent is a link INSIDE the tree and the leaf is a link out of it, so
+    # the first canonical form is itself a link and has to be followed.
+    ln -s "$tmp/outside.md" "$tmp/proj/real/settings.json"
+    ln -s "$tmp/proj/real" "$tmp/proj/.claude"
+    run resolve_link_chain "$tmp/proj/.claude/settings.json"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/outside.md" ]
+    rm -rf "$tmp"
+}

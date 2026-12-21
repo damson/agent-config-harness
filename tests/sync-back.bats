@@ -468,7 +468,7 @@ synced_blob() {
     run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
-    assert_contains "$output" "every change was refused"
+    assert_contains "$output" "not because it matched"
     assert_not_contains "$output" "all files match"
 }
 
@@ -483,4 +483,74 @@ synced_blob() {
     [ "$status" -eq 0 ]
     assert_contains "$output" "skip (copy failed): CLAUDE.md"
     assert_not_contains "$output" "synced: CLAUDE.md"
+    # And the summary must not call a failed copy a match.
+    assert_not_contains "$output" "all files match"
+}
+
+@test "sync-back: a neighbour named by a trimmed newline cannot publish what it links to" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .claude/settings.json>claude-settings.json\n' \
+        > "$CONSUMER/config/domains.conf"
+    printf '{"old":true}\n' > "$CONSUMER/workspace/acme/claude-settings.json"
+    git -C "$CONSUMER" add workspace/acme/claude-settings.json
+    git -C "$CONSUMER" commit -qm "add claude-settings.json"
+    local token
+    token="SECRET-$(printf 'TOKEN')-def"
+    printf '{"token":"%s"}\n' "$token" > "$FIX/elsewhere.json"
+    # Everything here is inside the project and nothing in the source path is a
+    # link until the very end: `.claude` points at a directory whose name ends
+    # in a newline, and the trimmed name selects a NEIGHBOURING directory whose
+    # settings.json is a link out. A path canonicalised after the last link
+    # check lands on that neighbour and passes containment.
+    mkdir -p "$PROJ/dir"$'\n' "$PROJ/dir"
+    printf '{"inside":true}\n' > "$PROJ/dir"$'\n'"/settings.json"
+    ln -s "$FIX/elsewhere.json" "$PROJ/dir/settings.json"
+    ln -s "$PROJ/dir"$'\n' "$PROJ/.claude"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    # The project's own file is what the kernel reads through that path, so it
+    # syncs; what must never appear is the file the trimmed neighbour links to.
+    assert_not_contains "$(synced_blob claude-settings.json)" "$token"
+    assert_contains "$(synced_blob claude-settings.json)" '"inside"'
+}
+
+@test "sync-back: a leaf that links out from a linked directory inside the project is refused" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .claude/settings.json>claude-settings.json\n' \
+        > "$CONSUMER/config/domains.conf"
+    printf '{"old":true}\n' > "$CONSUMER/workspace/acme/claude-settings.json"
+    git -C "$CONSUMER" add workspace/acme/claude-settings.json
+    git -C "$CONSUMER" commit -qm "add claude-settings.json"
+    local token
+    token="SECRET-$(printf 'TOKEN')-ghi"
+    printf '{"token":"%s"}\n' "$token" > "$FIX/elsewhere.json"
+    # Both links are needed: the parent stays inside, so containment on the
+    # first canonical form says yes, and the leaf is what leaves.
+    mkdir -p "$PROJ/real"
+    ln -s "$FIX/elsewhere.json" "$PROJ/real/settings.json"
+    ln -s "$PROJ/real" "$PROJ/.claude"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (reaches outside the project): settings.json"
+    assert_not_contains "$(synced_blob claude-settings.json)" "$token"
+}
+
+@test "sync-back: a managed link that resolves to nothing is a refusal, not a match" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    # The link names something that is not there. `-e` cannot tell that from an
+    # absent file, and only one of the two is harmless.
+    ln -s "$FIX/gone.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (link does not resolve): .cursorrules"
+    assert_contains "$output" "not because it matched"
+    assert_not_contains "$output" "all files match"
 }
