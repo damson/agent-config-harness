@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-21T09:45:20Z",
+  "domain": "web-react",
+  "git_hash": "b7ad5f1",
+  "scores": {
+    "clarity": 3,
+    "conciseness": 4,
+    "completeness": 2,
+    "consistency": 5,
+    "actionability": 4
+  },
+  "total": 18,
+  "percentage": 72,
+  "grade": "C",
+  "rubric_version": 2
+}
