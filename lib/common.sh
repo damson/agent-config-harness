@@ -72,7 +72,12 @@ require() {
 # and a caller testing containment refuses those rather than trusting them.
 canonical_entry() {
     local p="$1" dir
-    if dir="$(cd "$(dirname "$p")" 2>/dev/null && pwd -P)"; then
+    # `cd -P`, not a bare cd: the shell's default is LOGICAL, so `cd alias/..`
+    # normalises the dot-dot against the current path and lands in the link's
+    # parent rather than in the physical parent of what it points at. `pwd -P`
+    # then prints that wrong directory faithfully. Anything deciding where a
+    # path really is has to traverse the way the kernel does.
+    if dir="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)"; then
         printf '%s/%s' "$dir" "$(basename "$p")"
     else
         printf '%s' "$p"
@@ -102,15 +107,25 @@ resolve_link_target() {
 # tree satisfies every one-hop test, and anything that reads the file, `cp`
 # included, follows the whole chain anyway.
 resolve_link_chain() {
-    local p="$1" hops=0
-    while [ -L "$p" ] && [ "$hops" -lt 32 ]; do
-        p=$(resolve_link_target "$p")
+    local p="$1" hops=0 candidate
+    while [ "$hops" -lt 32 ]; do
+        # Canonicalize FIRST, then ask whether what came back is a link. The
+        # other order returns a path nothing has checked: canonicalizing a
+        # parent can name a different entry from the one the kernel walks,
+        # because a command substitution cannot carry a trailing newline, and
+        # that entry can be a link out of the tree. Measured: with `.claude`
+        # pointing at an inside directory whose name ends in a newline, the
+        # trimmed name selected a neighbouring `settings.json` that was a link
+        # to an outside file, and it passed every containment test.
+        candidate=$(canonical_entry "$p")
+        if [ ! -L "$candidate" ]; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+        p=$(resolve_link_target "$candidate")
         hops=$((hops + 1))
     done
-    if [ -L "$p" ]; then
-        return 1
-    fi
-    canonical_entry "$p"
+    return 1
 }
 
 # ── Registry Reader ───────────────────────────────────────
