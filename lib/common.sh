@@ -60,6 +60,39 @@ require() {
     fi
 }
 
+# ── Path Resolution ───────────────────────────────────────
+# A stored symlink target is a string, not a location: it may be relative to
+# the link's own directory, and it may reach a tree through a parent that is
+# itself a link. Both forms defeat a prefix test, so anything deciding what a
+# link is allowed to reach resolves it here first.
+
+# canonical_entry <path> — <path> with its parent directory canonicalized and
+# its final component left alone, so a link is named rather than followed.
+# A path whose parent does not exist is returned as given, dot-dots included,
+# and a caller testing containment refuses those rather than trusting them.
+canonical_entry() {
+    local p="$1" dir
+    if dir="$(cd "$(dirname "$p")" 2>/dev/null && pwd -P)"; then
+        printf '%s/%s' "$dir" "$(basename "$p")"
+    else
+        printf '%s' "$p"
+    fi
+}
+
+# resolve_link_target <link> — the absolute path a symlink names, one hop,
+# with its parent canonicalized. One hop is what the ownership and containment
+# questions need: they ask where this link points, not what the whole chain
+# ends at.
+resolve_link_target() {
+    local dest="$1" target
+    target="$(readlink "$dest")"
+    case "$target" in
+        /*) : ;;
+        *) target="$(dirname "$dest")/$target" ;;
+    esac
+    canonical_entry "$target"
+}
+
 # ── Registry Reader ───────────────────────────────────────
 # Each function trims whitespace; comments (#) and blank lines are ignored.
 

@@ -418,3 +418,48 @@ setup() {
     [ "$status" -eq 0 ]
     [ "$output" = "flagged" ]
 }
+
+@test "canonical_entry: canonicalizes the parent and leaves the final component" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/a/b"
+    ln -s "$tmp/a/b" "$tmp/link-to-b"
+    # Through the linked parent, and with a dot-dot in the middle: both come
+    # back as the physical directory, and the final component is NOT followed.
+    ln -s /dev/null "$tmp/a/b/leaf"
+    run canonical_entry "$tmp/link-to-b/../b/leaf"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/a/b/leaf" ]
+    rm -rf "$tmp"
+}
+
+@test "canonical_entry: a path whose parent is gone comes back as given" {
+    run canonical_entry "/no/such/parent/here-xyz/leaf"
+    [ "$status" -eq 0 ]
+    [ "$output" = "/no/such/parent/here-xyz/leaf" ]
+}
+
+@test "resolve_link_target: a relative target resolves against the link's own directory" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/project"
+    printf 'x\n' > "$tmp/outside.md"
+    ln -s "../outside.md" "$tmp/project/link"
+    run resolve_link_target "$tmp/project/link"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/outside.md" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_target: an absolute target is returned canonicalized" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/real"
+    ln -s "$tmp/real" "$tmp/alias"
+    printf 'x\n' > "$tmp/real/file.md"
+    ln -s "$tmp/alias/file.md" "$tmp/link"
+    run resolve_link_target "$tmp/link"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/real/file.md" ]
+    rm -rf "$tmp"
+}
