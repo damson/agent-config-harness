@@ -60,6 +60,84 @@ require() {
     fi
 }
 
+# ── Path Resolution ───────────────────────────────────────
+# A stored symlink target is a string, not a location: it may be relative to
+# the link's own directory, and it may reach a tree through a parent that is
+# itself a link. Both forms defeat a prefix test, so anything deciding what a
+# link is allowed to reach resolves it here first.
+
+# canonical_entry <path> — <path> with its parent directory canonicalized and
+# its final component left alone, so a link is named rather than followed.
+# A path whose parent does not exist is returned as given, dot-dots included,
+# and a caller testing containment refuses those rather than trusting them.
+canonical_entry() {
+    local p="$1" dir base phys
+    # A command substitution drops every trailing newline, and a path component
+    # may end in one. `dirname`, `basename` and `pwd` each print exactly one
+    # terminator of their own, so a sentinel plus one strip gives the name as
+    # stored; without it, a directory called `dir<newline>` is read as `dir`,
+    # which may be a different entry altogether. (`readlink` is the exception
+    # that cannot be read this way on BSD, so nothing here depends on it.)
+    dir=$(dirname "$p"; printf x); dir=${dir%x}; dir=${dir%$'\n'}
+    base=$(basename "$p"; printf x); base=${base%x}; base=${base%$'\n'}
+
+    # `cd -P`, not a bare cd: the shell's default is LOGICAL, so `cd alias/..`
+    # normalises the dot-dot against the current path and lands in the link's
+    # parent rather than in the physical parent of what it points at. `pwd -P`
+    # then prints that wrong directory faithfully. Anything deciding where a
+    # path really is has to traverse the way the kernel does.
+    if phys=$(cd -P "$dir" 2>/dev/null && pwd -P && printf x); then
+        phys=${phys%x}; phys=${phys%$'\n'}
+        printf '%s/%s' "$phys" "$base"
+    else
+        printf '%s' "$p"
+    fi
+}
+
+# resolve_link_target <link> — the absolute path a symlink names, one hop,
+# with its parent canonicalized. One hop is what the ownership and containment
+# questions need: they ask where this link points, not what the whole chain
+# ends at.
+resolve_link_target() {
+    local dest="$1" target
+    target="$(readlink "$dest")"
+    case "$target" in
+        /*) : ;;
+        *) target="$(dirname "$dest")/$target" ;;
+    esac
+    canonical_entry "$target"
+}
+
+# resolve_link_chain <path> — the path a chain of symlinks ENDS at, resolved
+# one hop at a time. Non-zero, printing nothing, when the chain does not settle
+# within the hop limit, which is what a loop looks like from here.
+#
+# One hop answers "where does this link point"; a containment question needs
+# this instead, because a link to a neighbour that is itself a link out of the
+# tree satisfies every one-hop test, and anything that reads the file, `cp`
+# included, follows the whole chain anyway.
+resolve_link_chain() {
+    local p="$1" hops=0 candidate
+    while [ "$hops" -lt 32 ]; do
+        # Canonicalize FIRST, then ask whether what came back is a link. The
+        # other order returns a path nothing has checked: canonicalizing a
+        # parent can name a different entry from the one the kernel walks,
+        # because a command substitution cannot carry a trailing newline, and
+        # that entry can be a link out of the tree. Measured: with `.claude`
+        # pointing at an inside directory whose name ends in a newline, the
+        # trimmed name selected a neighbouring `settings.json` that was a link
+        # to an outside file, and it passed every containment test.
+        candidate=$(canonical_entry "$p")
+        if [ ! -L "$candidate" ]; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+        p=$(resolve_link_target "$candidate")
+        hops=$((hops + 1))
+    done
+    return 1
+}
+
 # ── Registry Reader ───────────────────────────────────────
 # Each function trims whitespace; comments (#) and blank lines are ignored.
 

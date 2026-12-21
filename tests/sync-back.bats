@@ -280,3 +280,277 @@ EOF
     assert_contains "$output" "Re-scoring acme"
     assert_contains "$(cat "$STUB/glab.args")" "mr note"
 }
+
+# A registered file that is TRACKED in the consumer repo, so what the sync
+# branch carries can be read back from the commit. The script returns to the
+# original branch when it is done, which takes an untracked file committed on
+# the branch out of the working tree again: reading the file after the run
+# would then report "absent" for both a refused and a published link.
+track_cursorrules() {
+    printf '# rules\n' > "$CONSUMER/workspace/acme/.cursorrules"
+    git -C "$CONSUMER" add workspace/acme/.cursorrules
+    git -C "$CONSUMER" commit -qm "add .cursorrules"
+}
+
+# What the pull request would carry for a registered file, read from the sync
+# branch the run created rather than from the working tree.
+synced_blob() {
+    local branch
+    branch=$(git -C "$CONSUMER" for-each-ref --format='%(refname:short)' 'refs/heads/ai-config/*' | head -1)
+    [ -n "$branch" ] || return 1
+    git -C "$CONSUMER" show "$branch:workspace/acme/$1"
+}
+
+@test "sync-back: a project file linked outside the project is refused by name" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    # The file the link reaches is not the project's to publish. Its content is
+    # assembled here rather than written literally: a literal token is a secret
+    # in this repository's own tree and lint-secrets.sh fails the suite on it.
+    local token
+    token="SECRET-$(printf 'TOKEN')-123"
+    printf '%s\n' "$token" > "$FIX/elsewhere.md"
+    ln -s "$FIX/elsewhere.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (reaches outside the project): .cursorrules"
+    # The defect is what the pull request would carry, so that is what is
+    # asserted on, not the log line: the branch still says what the repo said.
+    assert_not_contains "$(synced_blob .cursorrules)" "$token"
+    [ "$(synced_blob .cursorrules)" = "# rules" ]
+}
+
+@test "sync-back: a relative link out of the project is refused, not taken as a string" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    printf '# not yours\n' > "$FIX/elsewhere.md"
+    # Stored relative, so nothing about the string says where it lands: the
+    # refusal has to come from resolving it against the link's own directory.
+    ln -s "../../elsewhere.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (reaches outside the project): .cursorrules"
+    [ "$(synced_blob .cursorrules)" = "# rules" ]
+}
+
+@test "sync-back: a link at a directory above the project is refused" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    printf '# not yours\n' > "$FIX/elsewhere.md"
+    # The path wears the project's prefix while naming what sits above it, and
+    # it is a directory: refused on the prefix alone it would pass, and `cp`
+    # would then fail on a directory it cannot copy.
+    ln -s "$PROJ/.." "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (reaches outside the project): .cursorrules"
+    [ "$(synced_blob .cursorrules)" = "# rules" ]
+}
+
+@test "sync-back: a link to a sibling inside the project syncs that sibling's content" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    # The arrangement this repository uses itself: one real file, and a second
+    # registered name beside it linking to it. The content is the project's own.
+    printf '# rules\n\n- Project rule.\n' > "$PROJ/rules-source.md"
+    ln -s "rules-source.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "synced: .cursorrules"
+    assert_contains "$(synced_blob .cursorrules)" "Project rule."
+}
+
+@test "sync-back: a link through a sibling that leaves the project is refused" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    local token
+    token="SECRET-$(printf 'TOKEN')-456"
+    printf '%s\n' "$token" > "$FIX/elsewhere.md"
+    # Two hops. The first lands on a neighbour inside the project, so every
+    # one-hop containment test says yes, and `cp` follows the rest.
+    ln -s "$FIX/elsewhere.md" "$PROJ/inner.md"
+    ln -s "inner.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (reaches outside the project): .cursorrules"
+    # The warning names where the chain ENDS, which is the file the project had
+    # no business publishing.
+    assert_contains "$output" "elsewhere.md"
+    assert_not_contains "$(synced_blob .cursorrules)" "$token"
+}
+
+@test "sync-back: a link to a directory inside the project is refused, not copied" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    mkdir -p "$PROJ/notes"
+    # Inside the project and not a regular file: `cp` without -r would end the
+    # whole run here, before any other managed file was looked at.
+    ln -s "notes" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (not a regular file): .cursorrules"
+    [ "$(synced_blob .cursorrules)" = "# rules" ]
+}
+
+@test "sync-back: a name differing only by a newline cannot publish what is outside" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    local token
+    token="SECRET-$(printf 'TOKEN')-789"
+    printf '%s\n' "$token" > "$FIX/elsewhere.md"
+    # Two entries whose names differ only by a trailing newline: a harmless file
+    # inside the project, and a link out of it. A path computed through a
+    # command substitution loses the newline, and BSD readlink cannot report
+    # one at all, so the check lands on `inner` while the kernel would read
+    # `inner<newline>`. What keeps that harmless is copying the path that was
+    # checked: the sync may carry the neighbour, never the outside file.
+    printf '# rules\n\n- Inside.\n' > "$PROJ/inner"
+    ln -s "$FIX/elsewhere.md" "$PROJ/inner"$'\n'
+    ln -s "inner"$'\n' "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_not_contains "$(synced_blob .cursorrules)" "$token"
+}
+
+@test "sync-back: a managed file under a linked directory is refused" {
+    make_flow_fixture
+    # A registered name with a directory part, which the registry allows: the
+    # FINAL component is an ordinary file, so every test a link check can make
+    # of it says yes. The directory above it is the link.
+    printf 'acme = workspace/acme : CLAUDE.md, .claude/settings.json>claude-settings.json\n' \
+        > "$CONSUMER/config/domains.conf"
+    printf '{"old":true}\n' > "$CONSUMER/workspace/acme/claude-settings.json"
+    git -C "$CONSUMER" add workspace/acme/claude-settings.json
+    git -C "$CONSUMER" commit -qm "add claude-settings.json"
+    local token
+    token="SECRET-$(printf 'TOKEN')-abc"
+    mkdir -p "$FIX/dotfiles"
+    printf '{"token":"%s"}\n' "$token" > "$FIX/dotfiles/settings.json"
+    ln -s "$FIX/dotfiles" "$PROJ/.claude"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (reaches outside the project): settings.json"
+    assert_not_contains "$(synced_blob claude-settings.json)" "$token"
+}
+
+@test "sync-back: a run that refused everything does not report a match" {
+    make_flow_fixture
+    # One registered file, refused, and nothing else to carry: the summary line
+    # a reader takes as an all-clear must not be the one that prints.
+    printf 'acme = workspace/acme : .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    printf '# not yours\n' > "$FIX/elsewhere.md"
+    ln -s "$FIX/elsewhere.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "not because it matched"
+    assert_not_contains "$output" "all files match"
+}
+
+@test "sync-back: a copy that fails is not reported as synced" {
+    make_flow_fixture
+    # The destination directory does not exist in the config repo, so cp fails.
+    # copy_file runs as an `if` condition, where `set -e` does not reach it.
+    printf 'acme = workspace/acme : CLAUDE.md>nested/dir/CLAUDE.md\n' > "$CONSUMER/config/domains.conf"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (copy failed): CLAUDE.md"
+    assert_not_contains "$output" "synced: CLAUDE.md"
+    # And the summary must not call a failed copy a match.
+    assert_not_contains "$output" "all files match"
+}
+
+@test "sync-back: a neighbour named by a trimmed newline cannot publish what it links to" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .claude/settings.json>claude-settings.json\n' \
+        > "$CONSUMER/config/domains.conf"
+    printf '{"old":true}\n' > "$CONSUMER/workspace/acme/claude-settings.json"
+    git -C "$CONSUMER" add workspace/acme/claude-settings.json
+    git -C "$CONSUMER" commit -qm "add claude-settings.json"
+    local token
+    token="SECRET-$(printf 'TOKEN')-def"
+    printf '{"token":"%s"}\n' "$token" > "$FIX/elsewhere.json"
+    # Everything here is inside the project and nothing in the source path is a
+    # link until the very end: `.claude` points at a directory whose name ends
+    # in a newline, and the trimmed name selects a NEIGHBOURING directory whose
+    # settings.json is a link out. A path canonicalised after the last link
+    # check lands on that neighbour and passes containment.
+    mkdir -p "$PROJ/dir"$'\n' "$PROJ/dir"
+    printf '{"inside":true}\n' > "$PROJ/dir"$'\n'"/settings.json"
+    ln -s "$FIX/elsewhere.json" "$PROJ/dir/settings.json"
+    ln -s "$PROJ/dir"$'\n' "$PROJ/.claude"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    # The project's own file is what the kernel reads through that path, so it
+    # syncs; what must never appear is the file the trimmed neighbour links to.
+    assert_not_contains "$(synced_blob claude-settings.json)" "$token"
+    assert_contains "$(synced_blob claude-settings.json)" '"inside"'
+}
+
+@test "sync-back: a leaf that links out from a linked directory inside the project is refused" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .claude/settings.json>claude-settings.json\n' \
+        > "$CONSUMER/config/domains.conf"
+    printf '{"old":true}\n' > "$CONSUMER/workspace/acme/claude-settings.json"
+    git -C "$CONSUMER" add workspace/acme/claude-settings.json
+    git -C "$CONSUMER" commit -qm "add claude-settings.json"
+    local token
+    token="SECRET-$(printf 'TOKEN')-ghi"
+    printf '{"token":"%s"}\n' "$token" > "$FIX/elsewhere.json"
+    # Both links are needed: the parent stays inside, so containment on the
+    # first canonical form says yes, and the leaf is what leaves.
+    mkdir -p "$PROJ/real"
+    ln -s "$FIX/elsewhere.json" "$PROJ/real/settings.json"
+    ln -s "$PROJ/real" "$PROJ/.claude"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (reaches outside the project): settings.json"
+    assert_not_contains "$(synced_blob claude-settings.json)" "$token"
+}
+
+@test "sync-back: a managed link that resolves to nothing is a refusal, not a match" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    # The link names something that is not there. `-e` cannot tell that from an
+    # absent file, and only one of the two is harmless.
+    ln -s "$FIX/gone.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (link does not resolve): .cursorrules"
+    assert_contains "$output" "not because it matched"
+    assert_not_contains "$output" "all files match"
+}

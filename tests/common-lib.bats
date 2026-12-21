@@ -418,3 +418,129 @@ setup() {
     [ "$status" -eq 0 ]
     [ "$output" = "flagged" ]
 }
+
+@test "canonical_entry: canonicalizes the parent and leaves the final component" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/a/b"
+    ln -s "$tmp/a/b" "$tmp/link-to-b"
+    # Through the linked parent, and with a dot-dot in the middle: both come
+    # back as the physical directory, and the final component is NOT followed.
+    ln -s /dev/null "$tmp/a/b/leaf"
+    run canonical_entry "$tmp/link-to-b/../b/leaf"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/a/b/leaf" ]
+    rm -rf "$tmp"
+}
+
+@test "canonical_entry: a path whose parent is gone comes back as given" {
+    run canonical_entry "/no/such/parent/here-xyz/leaf"
+    [ "$status" -eq 0 ]
+    [ "$output" = "/no/such/parent/here-xyz/leaf" ]
+}
+
+@test "resolve_link_target: a relative target resolves against the link's own directory" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/project"
+    printf 'x\n' > "$tmp/outside.md"
+    ln -s "../outside.md" "$tmp/project/link"
+    run resolve_link_target "$tmp/project/link"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/outside.md" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_target: an absolute target is returned canonicalized" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/real"
+    ln -s "$tmp/real" "$tmp/alias"
+    printf 'x\n' > "$tmp/real/file.md"
+    ln -s "$tmp/alias/file.md" "$tmp/link"
+    run resolve_link_target "$tmp/link"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/real/file.md" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_chain: follows every hop to the file the chain ends at" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    printf 'x\n' > "$tmp/end.md"
+    ln -s "end.md" "$tmp/mid.md"
+    ln -s "mid.md" "$tmp/start.md"
+    run resolve_link_chain "$tmp/start.md"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/end.md" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_chain: a loop answers non-zero instead of spinning" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    ln -s "b" "$tmp/a"
+    ln -s "a" "$tmp/b"
+    run resolve_link_chain "$tmp/a"
+    [ "$status" -ne 0 ]
+    [ -z "$output" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_chain: a plain file is its own answer" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    printf 'x\n' > "$tmp/file.md"
+    run resolve_link_chain "$tmp/file.md"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/file.md" ]
+    rm -rf "$tmp"
+}
+
+@test "canonical_entry: resolves a parent physically, not by trimming dot-dots" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/nested/deep"
+    printf 'neighbour\n' > "$tmp/rules.md"
+    printf 'real\n' > "$tmp/nested/rules.md"
+    ln -s "$tmp/nested/deep" "$tmp/alias"
+    # A logical `cd` normalises `alias/..` against the current path and lands in
+    # the link's own parent, naming the neighbour. The kernel walks the link.
+    run canonical_entry "$tmp/alias/../rules.md"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/nested/rules.md" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_chain: reads a directory name that ends in a newline as stored" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/proj/dir"$'\n' "$tmp/proj/dir"
+    printf 'outside\n' > "$tmp/outside.md"
+    printf 'inside\n' > "$tmp/proj/dir"$'\n'"/settings.json"
+    # The trimmed neighbour of the newline directory is a link out of the tree,
+    # so a resolver that loses the newline names that link instead of the file
+    # the kernel reads.
+    ln -s "$tmp/outside.md" "$tmp/proj/dir/settings.json"
+    ln -s "$tmp/proj/dir"$'\n' "$tmp/proj/.claude"
+    run resolve_link_chain "$tmp/proj/.claude/settings.json"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/proj/dir"$'\n'"/settings.json" ]
+    [ "$(cat "$output")" = "inside" ]
+    rm -rf "$tmp"
+}
+
+@test "resolve_link_chain: keeps going when canonicalizing lands on a link" {
+    local tmp
+    tmp=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir -p "$tmp/proj/real"
+    printf 'outside\n' > "$tmp/outside.md"
+    # The parent is a link INSIDE the tree and the leaf is a link out of it, so
+    # the first canonical form is itself a link and has to be followed.
+    ln -s "$tmp/outside.md" "$tmp/proj/real/settings.json"
+    ln -s "$tmp/proj/real" "$tmp/proj/.claude"
+    run resolve_link_chain "$tmp/proj/.claude/settings.json"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$tmp/outside.md" ]
+    rm -rf "$tmp"
+}

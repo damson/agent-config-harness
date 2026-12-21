@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-21T09:45:20Z",
+  "domain": "user-pers",
+  "git_hash": "b7ad5f1",
+  "scores": {
+    "clarity": 5,
+    "conciseness": 4,
+    "completeness": 5,
+    "consistency": 5,
+    "actionability": 4
+  },
+  "total": 23,
+  "percentage": 92,
+  "grade": "A",
+  "rubric_version": 2
+}

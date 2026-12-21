@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-21T09:45:20Z",
+  "domain": "backend-node",
+  "git_hash": "b7ad5f1",
+  "scores": {
+    "clarity": 4,
+    "conciseness": 5,
+    "completeness": 3,
+    "consistency": 5,
+    "actionability": 5
+  },
+  "total": 22,
+  "percentage": 88,
+  "grade": "B",
+  "rubric_version": 2
+}

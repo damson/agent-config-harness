@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-21T09:45:20Z",
+  "domain": "repo-docs",
+  "git_hash": "b7ad5f1",
+  "scores": {
+    "clarity": 4,
+    "conciseness": 5,
+    "completeness": 2,
+    "consistency": 5,
+    "actionability": 2
+  },
+  "total": 18,
+  "percentage": 72,
+  "grade": "C",
+  "rubric_version": 2
+}
