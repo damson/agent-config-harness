@@ -316,7 +316,7 @@ synced_blob() {
     run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
-    assert_contains "$output" "skip (symlink leaves the project): .cursorrules"
+    assert_contains "$output" "skip (reaches outside the project): .cursorrules"
     # The defect is what the pull request would carry, so that is what is
     # asserted on, not the log line: the branch still says what the repo said.
     assert_not_contains "$(synced_blob .cursorrules)" "$token"
@@ -335,25 +335,24 @@ synced_blob() {
     run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
-    assert_contains "$output" "skip (symlink leaves the project): .cursorrules"
+    assert_contains "$output" "skip (reaches outside the project): .cursorrules"
     [ "$(synced_blob .cursorrules)" = "# rules" ]
 }
 
-@test "sync-back: a link whose target keeps a dot-dot is refused rather than trusted" {
+@test "sync-back: a link at a directory above the project is refused" {
     make_flow_fixture
     printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
     track_cursorrules
     printf '# not yours\n' > "$FIX/elsewhere.md"
-    # A dot-dot in the final component survives resolution, so the path wears
-    # the project's prefix while naming what sits above it. Refused on the
-    # prefix alone it would pass, and `cp` would then end the run on a
-    # directory it cannot copy.
+    # The path wears the project's prefix while naming what sits above it, and
+    # it is a directory: refused on the prefix alone it would pass, and `cp`
+    # would then fail on a directory it cannot copy.
     ln -s "$PROJ/.." "$PROJ/.cursorrules"
 
     run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
-    assert_contains "$output" "skip (symlink leaves the project): .cursorrules"
+    assert_contains "$output" "skip (reaches outside the project): .cursorrules"
     [ "$(synced_blob .cursorrules)" = "# rules" ]
 }
 
@@ -388,7 +387,7 @@ synced_blob() {
     run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
-    assert_contains "$output" "skip (symlink leaves the project): .cursorrules"
+    assert_contains "$output" "skip (reaches outside the project): .cursorrules"
     # The warning names where the chain ENDS, which is the file the project had
     # no business publishing.
     assert_contains "$output" "elsewhere.md"
@@ -407,7 +406,7 @@ synced_blob() {
     run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
-    assert_contains "$output" "skip (symlink leaves the project): .cursorrules"
+    assert_contains "$output" "skip (not a regular file): .cursorrules"
     [ "$(synced_blob .cursorrules)" = "# rules" ]
 }
 
@@ -432,4 +431,56 @@ synced_blob() {
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
     assert_not_contains "$(synced_blob .cursorrules)" "$token"
+}
+
+@test "sync-back: a managed file under a linked directory is refused" {
+    make_flow_fixture
+    # A registered name with a directory part, which the registry allows: the
+    # FINAL component is an ordinary file, so every test a link check can make
+    # of it says yes. The directory above it is the link.
+    printf 'acme = workspace/acme : CLAUDE.md, .claude/settings.json>claude-settings.json\n' \
+        > "$CONSUMER/config/domains.conf"
+    printf '{"old":true}\n' > "$CONSUMER/workspace/acme/claude-settings.json"
+    git -C "$CONSUMER" add workspace/acme/claude-settings.json
+    git -C "$CONSUMER" commit -qm "add claude-settings.json"
+    local token
+    token="SECRET-$(printf 'TOKEN')-abc"
+    mkdir -p "$FIX/dotfiles"
+    printf '{"token":"%s"}\n' "$token" > "$FIX/dotfiles/settings.json"
+    ln -s "$FIX/dotfiles" "$PROJ/.claude"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (reaches outside the project): settings.json"
+    assert_not_contains "$(synced_blob claude-settings.json)" "$token"
+}
+
+@test "sync-back: a run that refused everything does not report a match" {
+    make_flow_fixture
+    # One registered file, refused, and nothing else to carry: the summary line
+    # a reader takes as an all-clear must not be the one that prints.
+    printf 'acme = workspace/acme : .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    printf '# not yours\n' > "$FIX/elsewhere.md"
+    ln -s "$FIX/elsewhere.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "every change was refused"
+    assert_not_contains "$output" "all files match"
+}
+
+@test "sync-back: a copy that fails is not reported as synced" {
+    make_flow_fixture
+    # The destination directory does not exist in the config repo, so cp fails.
+    # copy_file runs as an `if` condition, where `set -e` does not reach it.
+    printf 'acme = workspace/acme : CLAUDE.md>nested/dir/CLAUDE.md\n' > "$CONSUMER/config/domains.conf"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (copy failed): CLAUDE.md"
+    assert_not_contains "$output" "synced: CLAUDE.md"
 }
