@@ -147,3 +147,47 @@ For the record, on macOS 26.5 BSD `find`: `-newermt '-5 minutes'` **works**,
 `-newermt @<epoch>` is **rejected**, and `-mmin -5` works on both. An earlier
 note in this repo claimed the relative form was the GNU-only one, the opposite
 of what running it shows.
+
+## Appendix: `cd` is logical, so a dot-dot after a symlink lands elsewhere
+
+`cd` normalises `..` against the path you are standing on rather than walking
+the filesystem, and `pwd -P` afterwards prints that already-wrong directory
+faithfully. The two look like one physical resolution and are not.
+
+```bash
+mkdir -p t/nested/deep && printf 'neighbour\n' > t/rules.md
+printf 'real\n' > t/nested/rules.md && ln -s "$PWD/t/nested/deep" t/alias
+
+cat t/alias/../rules.md                      # real       (the kernel walks the link)
+(cd "$(dirname t/alias/../rules.md)" && pwd -P)    # .../t   (the link's own parent)
+(cd -P "$(dirname t/alias/../rules.md)" && pwd -P) # .../t/nested
+```
+
+`cd -P` is the fix, and it matters wherever a resolved path is then used as a
+decision: a containment check that resolves logically approves one file and
+reads another.
+
+## Appendix: a path read through a command substitution is not the path on disk
+
+`$(...)` strips every trailing newline, and a path component may end in one. The
+name on disk and the string in the variable then differ, which turns any
+later test into a test of a **different entry**.
+
+`dirname`, `basename` and `pwd` each print exactly one terminator of their own,
+so a sentinel plus one strip returns the name as stored:
+
+```bash
+dir=$(dirname "$p"; printf x); dir=${dir%x}; dir=${dir%$'\n'}
+```
+
+**`readlink` is the exception, and it cannot be read this way on BSD.** Measured
+on macOS 26.5: a link whose target is `inner` and a link whose target is
+`inner<newline>` both make `/usr/bin/readlink` print six bytes. The information
+is gone before the shell sees it, so a guard that refuses a newline in a link
+target either fires on every symlink or catches nothing, depending on which
+newline you strip. Build the decision on the three that can be read, and where
+a link target has to be trusted, compare what you checked with what you read.
+
+The general shape: **read with the path you checked, not the one you were
+handed.** A check resolves strings; an open, a `cp` or a `cat` walks the
+filesystem, and they agree only as far as the resolution was faithful.
