@@ -3,9 +3,11 @@
 Shell behaviour that produces a **wrong result rather than an error**. Anything
 that fails loudly does not belong here; a stack trace teaches itself.
 
-The login shell on these machines is `zsh`, and every entry below is a zsh
-behaviour that `bash` does not share. A command copied from a bash-flavoured
-README can therefore work everywhere it was written and fail here.
+The login shell on these machines is `zsh`, and every numbered entry below is a
+zsh behaviour that `bash` does not share. A command copied from a
+bash-flavoured README can therefore work everywhere it was written and fail
+here. The appendices are the exception: they hold behaviour that is not about
+zsh at all, and the last two are the same in `zsh`, `bash` and `/bin/sh`.
 
 ## `.` searches `$PATH`, so `. .env` does not read `./.env`
 
@@ -147,3 +149,61 @@ For the record, on macOS 26.5 BSD `find`: `-newermt '-5 minutes'` **works**,
 `-newermt @<epoch>` is **rejected**, and `-mmin -5` works on both. An earlier
 note in this repo claimed the relative form was the GNU-only one, the opposite
 of what running it shows.
+
+## Appendix: `cd` is logical, so a dot-dot after a symlink lands elsewhere
+
+`cd` normalises `..` against the path you are standing on rather than walking
+the filesystem, and `pwd -P` afterwards prints that already-wrong directory
+faithfully. The two look like one physical resolution and are not.
+
+```bash
+mkdir -p t/nested/deep && printf 'neighbour\n' > t/rules.md
+printf 'real\n' > t/nested/rules.md && ln -s "$PWD/t/nested/deep" t/alias
+
+cat t/alias/../rules.md                      # real       (the kernel walks the link)
+(cd "$(dirname t/alias/../rules.md)" && pwd -P)    # .../t   (the link's own parent)
+(cd -P "$(dirname t/alias/../rules.md)" && pwd -P) # .../t/nested
+```
+
+`cd -P` is the fix for the DIRECTORY, and only for the directory. The last
+component is still a name in it, so a leaf that is itself a symlink out of the
+tree passes a check built this way:
+
+```bash
+p=$root/sub/leaf.txt                       # leaf.txt -> /elsewhere/secret
+d=$(cd -P "$(dirname "$p")" && pwd -P)     # inside $root, correctly
+case "$d/" in "$root"/*) echo inside ;; esac   # prints inside
+cat "$d/$(basename "$p")"                  # prints the file OUTSIDE $root
+```
+
+So resolve the leaf too, and keep resolving until what comes back is not a
+link: a check that stops at the directory is weaker than it looks, which is how
+a containment test approves one file and reads another.
+
+## Appendix: a path read through a command substitution is not the path on disk
+
+`$(...)` strips every trailing newline, and a path component may end in one. The
+name on disk and the string in the variable then differ, which turns any
+later test into a test of a **different entry**.
+
+`dirname`, `basename` and `pwd` each print exactly one terminator of their own,
+so a sentinel plus one strip returns the name as stored:
+
+```bash
+dir=$(dirname "$p"; printf x); dir=${dir%x}; dir=${dir%$'\n'}
+```
+
+**`readlink` is the exception, and ONE trailing newline cannot be read from it
+on BSD.** Measured on macOS 27.2.1: targets `inner` and `inner<newline>` both
+make `/usr/bin/readlink` print six bytes, while `inner<newline><newline>` prints
+seven. So the ambiguity is exactly the single terminator, the one case the
+sentinel above exists to recover, and a guard that refuses a newline in a link
+target cannot tell that case from an ordinary link. The kernel still has it:
+`python3 -c "import os; print(repr(os.readlink('p')))"` returns `'inner\n'`,
+so a decision that genuinely needs a link's own target reads it there. Build
+the decision on `dirname`, `basename` and `pwd`, and where a link target has to
+be trusted, compare what you checked with what you read.
+
+The general shape: **read with the path you checked, not the one you were
+handed.** A check resolves strings; an open, a `cp` or a `cat` walks the
+filesystem, and they agree only as far as the resolution was faithful.
