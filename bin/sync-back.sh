@@ -27,14 +27,21 @@ PROJECT_PATH="$1"
 BASE="${SYNC_BASE:-develop}"
 [ -d "$PROJECT_PATH" ] || log_error "Project path not found: $PROJECT_PATH"
 
+# Containment is tested against the project's PHYSICAL path: on macOS a
+# /var project reaches the same files as /private/var, and a prefix test
+# between the two forms answers "outside" for a link that never left.
+PROJECT_ROOT=$(cd "$PROJECT_PATH" && pwd -P)
+
 domain=$(detect_domain "$PROJECT_PATH") || log_error "Could not determine domain for $PROJECT_PATH"
 ws=$(get_domain_workspace "$domain")
 log_info "Detected domain: $domain (→ $ws)"
 
-# ── Resolve actual symlink targets so we copy back into the right files ──
-# A file in the project may be a symlink into ai-setup; readlink -f resolves
-# the canonical destination so we don't accidentally overwrite the symlink
-# with itself.
+# ── Copy a managed file back, where the project's copy is a file at all ──
+# A file in the project may be a symlink: into this repo, which is the stealth
+# arrangement and needs no copy, or somewhere else entirely. `cp` dereferences,
+# so a link is a path by which another file's CONTENT reaches the managed doc
+# and the sync pull request. Where the link stays inside the project it is the
+# project's own config and is copied; anything else is refused by name.
 # copy_file <src_in_project> <dest_in_repo>
 #
 # 0 when the file was copied, 1 when it was skipped, so the caller can count
@@ -44,19 +51,37 @@ log_info "Detected domain: $domain (→ $ws)"
 copy_file() {
     local src_in_project="$1"
     local dest_in_repo="$2"
+    local target_inside
 
     if [ ! -e "$src_in_project" ]; then
         log_warn "skip (not in project): $(basename "$src_in_project")"
         return 1
     fi
 
-    # If src is a symlink that already points at dest, nothing to do.
     if [ -L "$src_in_project" ]; then
         local target
-        target=$(readlink "$src_in_project")
+        target=$(resolve_link_target "$src_in_project")
+
+        # Already points at the managed file: the project reads the repo's copy
+        # directly, so there is nothing to carry back.
+        if [ "$target" = "$(canonical_entry "$dest_in_repo")" ]; then
+            log_info "skip (symlink already up to date): $(basename "$src_in_project")"
+            return 1
+        fi
+
+        # Otherwise only a link that stays inside the project may be copied. A
+        # dot-dot that survived resolution means the target's parent does not
+        # exist, so containment cannot be proven and the link is refused with
+        # the rest.
         case "$target" in
-            "$dest_in_repo") log_info "skip (symlink already up to date): $(basename "$src_in_project")"; return 1 ;;
+            *"/../"*|*"/..") target_inside=0 ;;
+            "$PROJECT_ROOT"/*) target_inside=1 ;;
+            *) target_inside=0 ;;
         esac
+        if [ "$target_inside" -eq 0 ]; then
+            log_warn "skip (symlink leaves the project): $(basename "$src_in_project") → $target"
+            return 1
+        fi
     fi
 
     if cmp -s "$src_in_project" "$dest_in_repo" 2>/dev/null; then

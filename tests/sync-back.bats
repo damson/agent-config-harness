@@ -280,3 +280,95 @@ EOF
     assert_contains "$output" "Re-scoring acme"
     assert_contains "$(cat "$STUB/glab.args")" "mr note"
 }
+
+# A registered file that is TRACKED in the consumer repo, so what the sync
+# branch carries can be read back from the commit. The script returns to the
+# original branch when it is done, which takes an untracked file committed on
+# the branch out of the working tree again: reading the file after the run
+# would then report "absent" for both a refused and a published link.
+track_cursorrules() {
+    printf '# rules\n' > "$CONSUMER/workspace/acme/.cursorrules"
+    git -C "$CONSUMER" add workspace/acme/.cursorrules
+    git -C "$CONSUMER" commit -qm "add .cursorrules"
+}
+
+# What the pull request would carry for a registered file, read from the sync
+# branch the run created rather than from the working tree.
+synced_blob() {
+    local branch
+    branch=$(git -C "$CONSUMER" for-each-ref --format='%(refname:short)' 'refs/heads/ai-config/*' | head -1)
+    [ -n "$branch" ] || return 1
+    git -C "$CONSUMER" show "$branch:workspace/acme/$1"
+}
+
+@test "sync-back: a project file linked outside the project is refused by name" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    # The file the link reaches is not the project's to publish. Its content is
+    # assembled here rather than written literally: a literal token is a secret
+    # in this repository's own tree and lint-secrets.sh fails the suite on it.
+    local token
+    token="SECRET-$(printf 'TOKEN')-123"
+    printf '%s\n' "$token" > "$FIX/elsewhere.md"
+    ln -s "$FIX/elsewhere.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (symlink leaves the project): .cursorrules"
+    # The defect is what the pull request would carry, so that is what is
+    # asserted on, not the log line: the branch still says what the repo said.
+    assert_not_contains "$(synced_blob .cursorrules)" "$token"
+    [ "$(synced_blob .cursorrules)" = "# rules" ]
+}
+
+@test "sync-back: a relative link out of the project is refused, not taken as a string" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    printf '# not yours\n' > "$FIX/elsewhere.md"
+    # Stored relative, so nothing about the string says where it lands: the
+    # refusal has to come from resolving it against the link's own directory.
+    ln -s "../../elsewhere.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (symlink leaves the project): .cursorrules"
+    [ "$(synced_blob .cursorrules)" = "# rules" ]
+}
+
+@test "sync-back: a link whose target keeps a dot-dot is refused rather than trusted" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    printf '# not yours\n' > "$FIX/elsewhere.md"
+    # A dot-dot in the final component survives resolution, so the path wears
+    # the project's prefix while naming what sits above it. Refused on the
+    # prefix alone it would pass, and `cp` would then end the run on a
+    # directory it cannot copy.
+    ln -s "$PROJ/.." "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "skip (symlink leaves the project): .cursorrules"
+    [ "$(synced_blob .cursorrules)" = "# rules" ]
+}
+
+@test "sync-back: a link to a sibling inside the project syncs that sibling's content" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    # The arrangement this repository uses itself: one real file, and a second
+    # registered name beside it linking to it. The content is the project's own.
+    printf '# rules\n\n- Project rule.\n' > "$PROJ/rules-source.md"
+    ln -s "rules-source.md" "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_contains "$output" "synced: .cursorrules"
+    assert_contains "$(synced_blob .cursorrules)" "Project rule."
+}
