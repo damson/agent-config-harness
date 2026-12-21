@@ -52,6 +52,7 @@ copy_file() {
     local src_in_project="$1"
     local dest_in_repo="$2"
     local target_inside final
+    local source_file="$src_in_project"
 
     if [ ! -e "$src_in_project" ]; then
         log_warn "skip (not in project): $(basename "$src_in_project")"
@@ -93,14 +94,23 @@ copy_file() {
             log_warn "skip (symlink leaves the project): $(basename "$src_in_project") → $final"
             return 1
         fi
+        source_file="$final"
     fi
 
-    if cmp -s "$src_in_project" "$dest_in_repo" 2>/dev/null; then
+    # Read the path that was CHECKED, not the link that was handed in. A link is
+    # checked by resolving strings and read by the kernel, and the two agree
+    # only as far as the resolution was faithful: a name ending in a newline
+    # does not survive a command substitution, and BSD readlink cannot report
+    # one at all, so the string is not always the name. Copying the checked path
+    # makes that difference harmless, because the worst it can then do is sync a
+    # neighbour inside the project rather than anything outside it. For a
+    # regular file the two are the same path.
+    if cmp -s "$source_file" "$dest_in_repo" 2>/dev/null; then
         log_info "skip (no diff): $(basename "$src_in_project")"
         return 1
     fi
 
-    cp "$src_in_project" "$dest_in_repo"
+    cp "$source_file" "$dest_in_repo"
     log_ok "synced: $(basename "$src_in_project")"
 }
 

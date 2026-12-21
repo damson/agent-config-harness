@@ -410,3 +410,26 @@ synced_blob() {
     assert_contains "$output" "skip (symlink leaves the project): .cursorrules"
     [ "$(synced_blob .cursorrules)" = "# rules" ]
 }
+
+@test "sync-back: a name differing only by a newline cannot publish what is outside" {
+    make_flow_fixture
+    printf 'acme = workspace/acme : CLAUDE.md, .cursorrules\n' > "$CONSUMER/config/domains.conf"
+    track_cursorrules
+    local token
+    token="SECRET-$(printf 'TOKEN')-789"
+    printf '%s\n' "$token" > "$FIX/elsewhere.md"
+    # Two entries whose names differ only by a trailing newline: a harmless file
+    # inside the project, and a link out of it. A path computed through a
+    # command substitution loses the newline, and BSD readlink cannot report
+    # one at all, so the check lands on `inner` while the kernel would read
+    # `inner<newline>`. What keeps that harmless is copying the path that was
+    # checked: the sync may carry the neighbour, never the outside file.
+    printf '# rules\n\n- Inside.\n' > "$PROJ/inner"
+    ln -s "$FIX/elsewhere.md" "$PROJ/inner"$'\n'
+    ln -s "inner"$'\n' "$PROJ/.cursorrules"
+
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 \
+        ./bin/sync-back.sh "$PROJ"
+    [ "$status" -eq 0 ]
+    assert_not_contains "$(synced_blob .cursorrules)" "$token"
+}
