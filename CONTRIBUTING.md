@@ -58,14 +58,14 @@ and can run it, include the before and after scores. Remember the score moves
 
 ## Releases and changelog
 
-Gitflow: `develop` integrates, `main` releases, and `main` only moves by
-promoting `develop` through the standing release PR (`just release` opens or
-refreshes it; merging stays a human decision). Each release is tagged `vX.Y.Z`
-with a GitHub Release whose notes are the changelog, and the `v1` tag moves to
-the latest `v1.x.y` so Action consumers pinned to `@v1` pick up fixes.
+One trunk: `main` is the only long-lived branch, every change lands on it
+through a pull request, and a release is a tag on a commit that is already
+there. Each release is tagged `vX.Y.Z` with a GitHub Release whose notes are
+the changelog, and the `v1` tag moves to the latest `v1.x.y` so Action
+consumers pinned to `@v1` pick up fixes.
 
-The post-merge steps are manual today, run by a maintainer against the merge
-commit on `main`:
+Releasing is manual, run by a maintainer against the commit on `main` that is
+being released:
 
 ```bash
 gh release create vX.Y.Z --target main --title "vX.Y.Z" --notes "<changelog>"
@@ -74,5 +74,5 @@ git fetch origin main && git tag -f v1 origin/main && git push -f origin v1
 
 (`gh release create` makes the `vX.Y.Z` tag itself; only `v1` moves by hand.)
 
-There is no `CHANGELOG.md`, deliberately: the release PR carries the full
-inventory of what ships, and the GitHub Release keeps it.
+There is no `CHANGELOG.md`, deliberately: the GitHub Release carries the
+inventory of what ships, written from the commits since the previous tag.

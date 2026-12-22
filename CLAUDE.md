@@ -75,10 +75,11 @@ domain registry and what this repo is for. Don't duplicate that here.
   all at a path that dies with the worktree. Verify setup.sh edits with
   `bats tests/setup.bats` (isolated `$HOME`); run `just setup` from the primary
   checkout.
-- **Never push to `main` or `develop`.** A pre-push hook blocks both. Branch off
-  `develop` and PR back into it; `main` moves only by promoting `develop`.
+- **Never push to `main`.** A pre-push hook blocks it, and `develop` too, for a
+  managed config repo that runs gitflow. Branch off `main` and PR back into it.
+  A release is a tag on `main`, never a second branch.
 - **CodeRabbit reads `.coderabbit.yaml` from the PR head branch**, the only
-  resolution its docs establish. A config change merged to `develop` affects a
+  resolution its docs establish. A config change merged to `main` affects a
   review only once the PR's head contains that commit, i.e. branches cut or
   updated after the merge; older branches keep the config they carry.
 - **The domains under `workspace/` are examples.** They carry real structure and

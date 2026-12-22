@@ -9,7 +9,7 @@ few days, but it comes.
 
 ## Supported versions
 
-The latest release only. Fixes land on `develop` and ship in the next release;
+The latest release only. Fixes land on `main` and ship in the next release;
 nothing is backported.
 
 ## Scope
