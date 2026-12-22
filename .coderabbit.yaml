@@ -1,18 +1,13 @@
 # CodeRabbit configuration — https://docs.coderabbit.ai/reference/configuration
 #
-# Two deliberate choices:
-#   - high_level_summary is OFF: the PR template's "High-level summary" section
-#     is written by a human on purpose; an auto-appended summary in the
-#     description would bury it.
-#   - base_branches lists develop: this repo runs gitflow, so nearly every PR
-#     targets develop, not the default branch — without this line CodeRabbit
-#     would review almost nothing.
+# high_level_summary is OFF: the PR template's "High-level summary" section is
+# written by a human on purpose; an auto-appended summary in the description
+# would bury it.
 #
-# There is deliberately no rule skipping the back-merge. bin/backmerge.sh
-# fast-forwards develop instead of opening a pull request, so the routine case
-# no longer produces one to skip. It opens a pull request only when a
-# fast-forward is impossible, and that one has a merge commit somebody authored:
-# exactly the case worth reviewing.
+# base_branches is deliberately absent. This repo runs one long-lived branch, so
+# every pull request targets the default branch, which is what CodeRabbit
+# reviews when the key is not set. Setting it to a branch this repo does not
+# have is how a repository ends up reviewing nothing.
 
 language: "en-US"
 
@@ -23,8 +18,6 @@ reviews:
   auto_review:
     enabled: true
     auto_incremental_review: true
-    base_branches:
-      - "develop"
   path_filters:
     - "!benchmarks/scores/**"   # committed data snapshots, not code
     - "!evals/results/**"

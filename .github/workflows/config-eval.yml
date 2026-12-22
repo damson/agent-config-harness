@@ -11,9 +11,9 @@ name: Config Eval
 #   gate    (pull_request) scores the branch's CLAUDE.md with the RELEASED
 #           action, pinned by commit. Trusted code reading the pull request's
 #           file as data.
-#   dogfood (push to develop, or dispatch) scores with `uses: ./`, the tree as
-#           merged. This is the end-to-end proof, and it runs on code that is
-#           already in the integration branch.
+#   dogfood (push to main, or dispatch) scores with `uses: ./`, the tree as
+#           merged. This is the end-to-end proof, and it runs on code that has
+#           already landed on the trunk.
 #
 # The split is a security property, not tidiness. `uses: ./` executes the
 # checked-out tree, and a pull request can change that tree: running it with
@@ -51,7 +51,7 @@ on:
       - 'lib/common.sh'
       - '.github/workflows/config-eval.yml'
   push:
-    branches: [develop]
+    branches: [main]
     # Repeated rather than anchored: GitHub's workflow parser does not support
     # YAML anchors, and a file it refuses to parse produces a run with no jobs
     # that blames the workflow file without saying why. A test keeps the two

@@ -7,7 +7,7 @@ permissions:
 on:
   pull_request:
   push:
-    branches: [main, develop]
+    branches: [main]
   workflow_dispatch:
 
 # A newer push makes an in-flight run for the same ref pointless. Without this,

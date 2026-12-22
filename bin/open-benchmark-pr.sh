@@ -22,7 +22,7 @@
 #
 # Env:
 #   BENCHMARK_BRANCH (default benchmark/scores)
-#   BENCHMARK_BASE   (default develop)
+#   BENCHMARK_BASE   (default main)
 
 set -euo pipefail
 
@@ -31,7 +31,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/../lib/common.sh"
 
 BRANCH="${BENCHMARK_BRANCH:-benchmark/scores}"
-BASE="${BENCHMARK_BASE:-develop}"
+BASE="${BENCHMARK_BASE:-main}"
 DRY_RUN=0
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=1
 

@@ -87,7 +87,7 @@ if on["push"]["branches"] != ["main"]:
     [ "$status" -eq 0 ]
 }
 
-@test "gate-pin workflow: opens as a person, lands on develop, and is gated on a real change" {
+@test "gate-pin workflow: opens as a person, branches from main, and is gated on a real change" {
     require_python_yaml
     run python3 -c '
 import sys, yaml
@@ -97,8 +97,8 @@ checkout = [s for s in steps if str(s.get("uses","")).startswith("actions/checko
 bad = []
 if "RELEASE_PR_TOKEN" not in str(checkout.get("with", {})):
     bad.append("checkout pushes with the default token")
-if checkout["with"].get("ref") != "develop":
-    bad.append("checkout is not on develop, so the bump would land on main")
+if checkout["with"].get("ref") != "main":
+    bad.append("checkout is not on main, so the pin branch is cut from the wrong place")
 if "RELEASE_PR_TOKEN" not in str(named["Open or refresh the pull request"].get("env", {})):
     bad.append("the PR is opened with the default token")
 for n in ("Run the suite against the rewritten workflow", "Open or refresh the pull request"):

@@ -34,7 +34,7 @@ permissions:
 
 on:
   push:
-    branches: [develop]
+    branches: [main]
     paths:
       # The scored files themselves.
       - 'workspace/**'
@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # The script pushes a branch and reads origin/develop, so credentials
+          # The script pushes a branch and reads origin/main, so credentials
           # stay in the git config and history must be there to branch from.
           fetch-depth: 0
           # The person's token, so the push that refreshes the pull request is

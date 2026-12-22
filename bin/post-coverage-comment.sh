@@ -141,11 +141,11 @@ bar() {
 
 # Epsilon on the delta: a 0.02-point wobble printing "▼ -0.0" teaches readers
 # to ignore the arrow.
-# The baseline belongs to whichever branch the pull request merges into, and
-# that is not always develop: a release pull request's base is main. Naming
-# develop unconditionally is the failure this guards against, because the
-# label is the part a reviewer reads: a figure correctly measured against main
-# and captioned "vs develop" is a wrong answer wearing a right one's clothes.
+# The baseline belongs to whichever branch the pull request merges into, and it
+# is read rather than assumed. Naming a branch by habit is the failure this
+# guards against, because the label is the part a reviewer reads: a figure
+# correctly measured against one branch and captioned with another is a wrong
+# answer wearing a right one's clothes.
 # GITHUB_BASE_REF carries the base on every pull_request event. Outside one
 # there is no base to name, so say that rather than assert a branch.
 delta() {

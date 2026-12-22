@@ -96,8 +96,9 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # The bump lands on the integration branch, never on main.
-          ref: develop
+          # The bump lands on the trunk, through a pull request like any other
+          # change.
+          ref: main
           token: ${{ secrets.RELEASE_PR_TOKEN }}
 
       # Each trigger resolves the release it actually knows about. The push
@@ -144,7 +145,7 @@ jobs:
 
           ${CURRENT} -> ${LATEST}
 
-          Opened by the gate-pin workflow on the promotion of ${TAG}. The suite
+          Opened by the gate-pin workflow on the release of ${TAG}. The suite
           ran against the rewritten workflow before this was pushed."
           # Reporting its own failure, because the preflight has already proved
           # Contents: read and write, which leaves Workflows as the permission a
@@ -154,7 +155,7 @@ jobs:
             echo "::error::Pushing ${branch} failed. This commit changes .github/workflows/config-eval.yml, and the preflight already confirmed this token can write to the repository, so the permission left is Workflows: read and write on RELEASE_PR_TOKEN ('workflow' on a classic token)."
             exit 1
           fi
-          existing=$(gh pr list --base develop --head "$branch" --state open --json number --jq '.[0].number // empty')
+          existing=$(gh pr list --base main --head "$branch" --state open --json number --jq '.[0].number // empty')
           body="\`${TAG}\` is out, so the gate should grade pull requests with it rather than with the release before.
 
           Pin: \`${CURRENT}\` to \`${LATEST}\`.
@@ -165,6 +166,6 @@ jobs:
           if [ -n "$existing" ]; then
             gh pr edit "$existing" --body "$body"
           else
-            gh pr create --base develop --head "$branch" \
+            gh pr create --base main --head "$branch" \
               --title "Grade pull requests with ${TAG}" --body "$body"
           fi

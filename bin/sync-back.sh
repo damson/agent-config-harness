@@ -4,7 +4,7 @@
 #
 # Copies AI config changes from an active project back into the ai-setup repo,
 # creates a feature branch, commits, and opens a PR against SYNC_BASE
-# (develop unless set; a trunk consumer sets main). Never pushes to a
+# (main unless set; a gitflow consumer sets develop). Never pushes to a
 # protected branch.
 #
 # Usage:
@@ -24,7 +24,7 @@ if [ $# -lt 1 ]; then
 fi
 
 PROJECT_PATH="$1"
-BASE="${SYNC_BASE:-develop}"
+BASE="${SYNC_BASE:-main}"
 [ -d "$PROJECT_PATH" ] || log_error "Project path not found: $PROJECT_PATH"
 
 # Containment is tested against the project's PHYSICAL path: on macOS a
