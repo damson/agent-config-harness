@@ -126,7 +126,7 @@ jobs:
       # is spelled out rather than assumed.
       - name: Score
         if: success() && steps.preflight.outputs.skipped != 'true'
-        uses: damson/agent-config-harness@b7ad5f193602d5470aad2a8694329a2f95567600 # v1.9.1
+        uses: damson/agent-config-harness@b85c8edac9e78c737fee8b6c808be1a137fb84c4 # v1.10.0
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         with:
