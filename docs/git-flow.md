@@ -1,13 +1,21 @@
 # Git Flow
 
-Two long-lived branches, gitflow-style:
+One long-lived branch:
 
 | Branch | Role |
 |---|---|
-| `develop` | Integration. Feature branches are cut from it and land back into it. Config work is tested here. |
-| `main` | Releases. Only ever updated by promoting `develop`. |
+| `main` | Everything. Feature branches are cut from it and land back into it, and a release is a tag on a commit already on it. |
 
-Neither takes a direct push; every change lands via PR.
+It takes no direct push; every change lands via PR.
+
+Why one branch, where a product or service repo would run gitflow: consumers
+install this action by tag, so the released artifact is already frozen and a
+second long-lived branch guards nothing a tag does not. Across eighteen
+promotions the second branch never carried a hotfix, never held a stabilisation
+window and never supported a second version line, while every release cost a
+promotion PR, a back-merge, and a gate pin whose own merge opened the next
+promotion. The gate between merged and released is the tag, which is cut by
+hand, not a branch.
 
 ---
 
@@ -33,15 +41,15 @@ Suffix with `-2`, `-3`, etc. if the branch name already exists.
 
 ---
 
-## Protection on `main` and `develop`
+## Protection on `main`
 
-`just setup` installs a pre-push hook in this repo that refuses direct pushes to `main` and `develop`. Find it with `git rev-parse --git-path hooks`; usually `.git/hooks/pre-push`, but from a worktree the hooks live in the common dir, so the path is not `.git/hooks` there. One hook covers the repo and every worktree of it. Re-run `just setup` after changing it in `bin/setup.sh`, since the installed copy does not update itself. To override it (rare; not recommended):
+`just setup` installs a pre-push hook in this repo that refuses direct pushes to `main`, and to `develop` too, because the same hook is installed into whichever config repo the harness manages and that one may run gitflow. Find it with `git rev-parse --git-path hooks`; usually `.git/hooks/pre-push`, but from a worktree the hooks live in the common dir, so the path is not `.git/hooks` there. One hook covers the repo and every worktree of it. Re-run `just setup` after changing it in `bin/setup.sh`, since the installed copy does not update itself. To override it (rare; not recommended):
 
 ```bash
 git push --no-verify
 ```
 
-CI also runs on every PR and on pushes to both protected branches. Tests, shellcheck, and secret lint must pass.
+CI also runs on every PR and on every push to `main`. Tests, shellcheck, and secret lint must pass.
 
 ---
 
@@ -53,7 +61,7 @@ endpoints keep working, so reach for those rather than waiting:
 
 ```bash
 gh api -X POST /repos/<owner>/<repo>/pulls \
-  -f title="…" -f head="<branch>" -f base="develop" -F body=@body.md
+  -f title="…" -f head="<branch>" -f base="main" -F body=@body.md
 gh api -X POST /repos/<owner>/<repo>/issues/<n>/comments -f body="…"
 gh api -X PATCH /repos/<owner>/<repo>/pulls/<n> -f state=closed
 ```
@@ -65,130 +73,31 @@ rather than `gh … | tail -1`, which reports `tail` and "succeeds" on every 503
 
 ## Releasing
 
-`main` only ever moves by promoting `develop`, via a PR like any other change.
-Nothing is authored on a release branch; if a fix is needed mid-release, it
-lands on `develop` first and the release PR picks it up.
+A release is a tag on a commit that is already on `main`, a GitHub Release
+published for it, and the floating `v1` moved. There is no promotion PR and no
+back-merge: what a consumer installs is the tag, and the tag names a commit the
+branch already carries.
 
-**A standing release PR is kept open for you.** `.github/workflows/release-pr.yml`
-runs `bin/open-release-pr.sh` on **every push to `develop`**, opening the PR if
-none is open and refreshing its inventory if one is. It never merges; promotion
-stays a human decision. Locally:
+**A closing keyword fires at the merge.** GitHub only honours `closes #N` on a
+merge into the default branch, so with one branch an issue closes when its fix
+lands. Under two branches every closing keyword waited for the next promotion,
+which left five fixed issues sitting open at the last count.
 
-```bash
-just release           # open or refresh it
-just release-preview   # print the body, touch nothing
-```
-
-The script fills in what can be derived: commit count, the PRs in the batch,
-the diffstat, the oldest unreleased commit. Two sections it deliberately leaves
-blank, because they need judgement:
-
-- **the high-level summary**, and
-- **a before/after diagram, which a release must carry.** Individual PRs skip
-  the diagram when nothing moves; across a batch something almost always has,
-  and the release is the only place a reader sees where the repo ended up
-  rather than one step of the journey.
-
-**A refresh replaces only what it wrote.** Everything above the
-`## 📦 What is in this batch` heading is yours and is carried across untouched;
-everything from that heading down is reassembled. It used to regenerate the
-whole description, discarding the summary, diagram and test plan with no
-warning, which was survivable weekly and is not now the refresh runs on every
-merge. A description with no such heading in it, hand-rewritten from scratch,
-is kept whole and the block appended.
-
-**The refresh rewrites the inventory and never the title.** Release #107 still
-read "6 commits from develop" with twenty-three listed in the inventory below
-it, because the script only edits the body. Retitle by hand before promoting: on a merge commit the title is what the
-Releases page and every later reader see, and a wrong count there is the first
-thing they read.
-
-**Why a push rather than a schedule.** A `schedule` is best-effort, and the
-delay it is allowed is unbounded in practice. On the first Monday this workflow
-was eligible, the 09:00 UTC run started at **14:30 UTC**, five and a half hours
-late; four hours past due the repository had recorded no scheduled run of any
-workflow at all, which is indistinguishable from having lost it:
-
-```bash
-gh api "repos/<owner>/<repo>/actions/runs?event=schedule" \
-  --jq '.workflow_runs[] | "\(.id) \(.created_at) \(.name)"'
-```
-
-A delay that size is a loss for a standing PR: the batch waited all morning
-with nothing saying it was ready. The Monday cron is still there as a net for a
-week with no merges, at :17 rather than :00 where contention is worst, but the
-push is what the standing PR actually rests on.
-
-**It is opened with a personal access token, not `GITHUB_TOKEN`.** The reason
-is review, not CI. The workflow reads `RELEASE_PR_TOKEN`, a fine-grained token
-scoped to this repository, so the release PR is authored by a person. A step
-asserts the token can do the job before the script runs, so a dead or
-under-scoped token fails loudly on the next merge rather than silently ceasing
-to open releases.
-
-`RELEASE_PR_TOKEN` needs three permissions, and the third is the one that gets
-forgotten:
-
-| Permission | Why |
-|---|---|
-| Contents: read and write | pushes the branch the pull request is opened from |
-| Pull requests: read and write | opens and refreshes the pull request itself |
-| Workflows: read and write | `gate-pin.yml` commits `.github/workflows/config-eval.yml`, and GitHub refuses any token-driven push that touches `.github/workflows/` without it |
-
-**A review can happen and still not cover the head.** CodeRabbit's summary
-carries a watermark, `Merge Risk: ... up to <sha>`, and that sha is how far it
-read. On release #116 it said "No actionable comments" with the watermark on
-the pin bump, four commits below the head, so everything #117 added was
-reviewed on its own pull request and not on that one. That is what a
-promotion claims, so it is not a gap, but read the watermark before reporting a
-release PR as reviewed: the colour and the sentence are both green either way.
-
-A classic token spells the third one `workflow`, and **GitHub refuses a push
-missing it with a bare 403 naming no permission**, which reads like a Contents
-problem and is not. Two steps cover that between them:
-
-- the preflight checks Contents directly, and the scope list where a classic
-  token publishes one, so such a token is refused before the job installs
-  anything or runs a test;
-- a fine-grained token publishes no scope list, so nothing can be asserted
-  about Workflows up front. That token reaches the push, and the push step
-  reports its own failure and names the permission, since Contents has already
-  been proved.
-
-**A release PR the Actions app opens is silently never reviewed.** Release PR
-#71 was opened by the delayed scheduled run, before that token change landed,
-and what happened to it is worth recording exactly, because most of it worked.
-Its `pull_request` runs were created and passed, Codecov measured it and
-commented, and it read `CLEAN`. CodeRabbit did not review it and did not say so:
-no check, no comment, nothing, because the pull request was authored by a bot
-account. A green row with a missing reviewer looks exactly like a green row.
-Read the check list, not the colour:
-
-```bash
-gh pr view <n> --json statusCheckRollup \
-  --jq '[.statusCheckRollup[] | .name // .context] | sort'
-```
-
-This is not the held-run signature described further down. There, the runs of
-an Actions-opened pull request were withheld and recorded with zero jobs; here
-they executed normally. Both were observed in this repository, two days apart,
-so treat withholding as possible rather than certain and read the runs instead
-of predicting them.
-
-### Why cadence matters here
-
-Letting `develop` run ahead has a specific cost beyond a large review: GitHub
-only honours `closes #N` on a merge into the **default** branch. Every closing
-keyword written on a PR into `develop` does nothing until the next promotion, so
-a long gap leaves fixed issues sitting open; five of them, at the last count.
-
-### After the release: tag it, publish it, and move `v1`
+### Tag it, publish it, and move `v1`
 
 Nothing in this repo tags a release. No workflow creates the tag, the GitHub
-Release or the floating `v1`, so a merged promotion ships to nobody until three
+Release or the floating `v1`, so a merged change ships to nobody until three
 manual steps run, and each one is invisible from the step before it.
 
-1. **Tag the promotion commit and push the tag.** Semver, not CalVer here.
+1. **Tag the commit being released and push the tag.** Semver, not CalVer
+   here. Read what ran on that commit first, because three states look like a
+   pass and are not: the merged-tree job (`Score with the merged tree`, in
+   Config Eval) is path-filtered, so a commit touching none of the listed
+   paths never starts it; `cancel-in-progress` on `config-eval-<ref>` means a
+   later push to `main` cancels a run still going; and a run with no API key
+   available to it concludes **success** carrying `Config eval: NOT RUN` in
+   its summary. The pull request check graded the *released* action, not this
+   tree, so it does not answer for the candidate either.
 2. **Publish a GitHub Release for that tag.** The tag alone is not enough, and
    the thing that proves it is `bin/bump-gate-pin.sh`: it resolves its target
    from the latest *published Release*, not the newest tag. A pushed tag with no
@@ -206,10 +115,9 @@ manual steps run, and each one is invisible from the step before it.
    GitHub's flag, not the tag's spelling: a plain `v1.5.0` published with that
    flag set is still one.
 
-   Point it at the commit the release's own tag resolves to, never at a
-   promotion commit read from elsewhere, because a tag that moved after the
-   promotion makes those two different and `v1` would then carry code the
-   release does not. **Resolve that tag from the remote, not with a local
+   Point it at the commit the release's own tag resolves to, never at a commit
+   read from elsewhere, because a tag that moved after the merge makes those
+   two different and `v1` would then carry code the release does not. **Resolve that tag from the remote, not with a local
    `git rev-parse`**, for the same reason the paragraph below gives for reading
    `v1`: a tag that already exists locally is not updated by `git fetch --tags`,
    so a local read can name the commit the release has since moved off, which is
@@ -218,11 +126,11 @@ manual steps run, and each one is invisible from the step before it.
    hands back an annotated tag's own object instead:
 
    ```bash
-   rel=v1.9.0                                     # the tag being released
+   rel=                                           # the tag being released
    sha=$(gh api "repos/{owner}/{repo}/commits/${rel}" --jq .sha)
    git fetch origin main "$sha"                   # a clone that lacks it cannot tag it
-   if git merge-base --is-ancestor "$sha" origin/main; then
-     git tag -f v1 "$sha" && git push --force origin v1
+   if [ -n "$sha" ] && git merge-base --is-ancestor "$sha" origin/main; then
+     git tag -f v1 "$sha" && git push --force origin "refs/tags/v1"
    else
      echo "$rel is not on main: leaving v1 alone"
    fi
@@ -233,9 +141,10 @@ manual steps run, and each one is invisible from the step before it.
    refuses with "nonexistent object", the `&&` stops the push, and `v1` is left
    pointing where it was.
 
-   The ancestry test is there because the fetch removes that refusal, and it was
-   the only thing standing between a misplaced release tag and the ref consumers
-   pin by name. `commits/<tag>` answers for any commit the repository can reach,
+   The ancestry test is there because the fetch removes that refusal, and it is
+   the only MECHANICAL check standing between a misplaced release tag and the
+   ref consumers pin by name. The version rules above it are judgement, which
+   nothing in the recipe enforces. `commits/<tag>` answers for any commit the repository can reach,
    a pull request's and a fork's included, so the check asks the question the
    resolution does not: is this the released branch's own history.
 
@@ -252,10 +161,10 @@ manual steps run, and each one is invisible from the step before it.
    abandoned.
 
 **Do not reach for a manual `Gate pin` dispatch first.** The workflow fires on
-the promotion push, on `release: published`, on a Monday cron and on dispatch,
+the push to `main`, on `release: published`, on a Monday cron and on dispatch,
 and the release run is the one that bumps the pin.
 
-The push run is not a verdict on the pin. It resolves the promoted commit, finds
+The push run is not a verdict on the pin. It resolves the merged commit, finds
 nothing tagging it yet, logs "Nothing tags <sha> yet, so there is no release to
 pin to" and exits green having changed nothing
 (`bin/bump-gate-pin.sh:82-88`). That is a different state from "the pin is
@@ -291,76 +200,65 @@ Whichever route the recovery takes, wait for the release run to finish first:
 with `cancel-in-progress: false` queues the second run behind it, and it
 force-pushes over the PR that run just opened.
 
-### After the release: bring `main` back
+### The token these workflows publish with, and two ways a review is not one
 
-Promotion is one-directional, so the merge commit it creates on `main` never
-reaches `develop`. The trees stay byte-identical, which is exactly why this goes
-unnoticed: nothing in a working copy looks wrong, and only a commit count
-reveals it:
+**Two workflows publish on this repo's behalf, and they use a personal access
+token rather than `GITHUB_TOKEN`.** The reason is review, not CI: a pull request
+GitHub attributes to Actions never gets the checks this repository requires. So
+`benchmark.yml` and `gate-pin.yml` read `RELEASE_PR_TOKEN`, a fine-grained token
+scoped to this repository, and the pull requests they open are authored by a
+person. A step asserts the token can do the job before the work runs, so a dead
+or under-scoped token fails loudly rather than quietly ceasing to publish.
+
+`RELEASE_PR_TOKEN` needs three permissions, and the third is the one that gets
+forgotten:
+
+| Permission | Why |
+|---|---|
+| Contents: read and write | pushes the branch the pull request is opened from |
+| Pull requests: read and write | opens and refreshes the pull request itself |
+| Workflows: read and write | `gate-pin.yml` commits `.github/workflows/config-eval.yml`, and GitHub refuses any token-driven push that touches `.github/workflows/` without it |
+
+A classic token spells the third one `workflow`, and **GitHub refuses a push
+missing it with a bare 403 naming no permission**, which reads like a Contents
+problem and is not. Two steps cover that between them:
+
+- the preflight checks Contents directly, and the scope list where a classic
+  token publishes one, so such a token is refused before the job installs
+  anything or runs a test;
+- a fine-grained token publishes no scope list, so nothing can be asserted
+  about Workflows up front. That token reaches the push, and the push step
+  reports its own failure and names the permission, since Contents has already
+  been proved.
+
+**A review can happen and still not cover the head.** CodeRabbit's summary
+carries a watermark, `Merge Risk: ... up to <sha>`, and that sha is how far it
+read. On release PR #116 it said "No actionable comments" with the watermark on
+the pin bump, four commits below the head, so everything #117 added was reviewed
+on its own pull request and not on that one. Read the watermark before reporting
+any pull request as reviewed: the colour and the sentence are both green either
+way.
+
+**A pull request the Actions app opens is silently never reviewed.** The
+release PR #71 was opened by a delayed scheduled run, before that token change
+landed, and what happened to it is worth recording exactly, because most of it
+worked. Its
+`pull_request` runs were created and passed, Codecov measured it and commented,
+and it read `CLEAN`. CodeRabbit did not review it and did not say so: no check,
+no comment, nothing, because the pull request was authored by a bot account. A
+green row with a missing reviewer looks exactly like a green row. Read the check
+list, not the colour:
 
 ```bash
-git diff origin/develop origin/main          # empty
-git rev-list --count origin/develop..origin/main   # 5
+gh pr view <n> --json statusCheckRollup \
+  --jq '[.statusCheckRollup[] | .name // .context] | sort'
 ```
 
-That was the real state after five releases: `develop` reported as five commits
-behind a branch it was missing nothing from.
-
-`.github/workflows/backmerge.yml` repairs it on every push to `main`, running
-`bin/backmerge.sh`. By hand:
-
-```bash
-just backmerge           # bring develop level with main
-just backmerge-preview   # say what it would do, touch nothing
-```
-
-**It is a fast-forward, not a pull request.** `develop` is an ancestor of `main`
-at that moment, so advancing it discards nothing and decides nothing. Every
-back-merge this repo has done was that shape, and delivering it through a pull
-request produced one nobody could review, a merge commit on `develop` per
-release, and two workflow runs per release that were recorded as failures with
-no jobs in them and could not be made to succeed. See *Three things that make a
-PR-opening workflow fail* below for that last one, which has now cost four
-explanations, three of them wrong.
-
-The push needs an identity `develop`'s ruleset lets past its pull-request rule.
-That is a **deploy key**, write-scoped to this repository, stored as
-`BACKMERGE_DEPLOY_KEY` and named as a bypass actor on the ruleset. It is not the
-Actions app, because GitHub only accepts that as a bypass actor inside an
-organisation, and it is not a personal access token, because a deploy key is
-narrower. Running `just backmerge` from a laptop will be rejected by the same
-rule; that is expected, and `just backmerge-preview` is the local answer.
-
-**The bypass is granted to deploy keys, not to one deploy key.** GitHub stores
-the entry with `actor_id: null`, so it reads as *any* write-capable deploy key on
-this repository, whatever it was named when it was added:
-
-```bash
-gh api repos/<owner>/<repo>/rulesets/<id> --jq '[.bypass_actors[] | {actor_id, actor_type}]'
-gh api repos/<owner>/<repo>/keys --paginate \
-  --jq '.[] | select(.read_only | not) | "\(.id) \(.title)"'
-```
-
-The second command filters to the write-capable keys, which are the ones that
-matter, and pages: `/keys` returns 30 per response, so without `--paginate` a
-writable key sitting past the first page is invisible to the very inventory
-meant to find it.
-
-Today that set is exactly one key, the one this workflow uses. Adding a second
-write-capable deploy key would silently hand it the same ability to push to
-`develop` without a pull request, so add read-only keys unless a key genuinely
-needs to write, and check the list above when granting one.
-
-**One case still opens a pull request:** `develop` has moved on since the
-release, so it is no longer an ancestor of `main` and levelling the two needs a
-merge commit somebody authors. That is a real change and gets a real review. A
-hotfix that landed on `main` rides in either path, and the body says which:
-
-- **History only:** nothing on `main` is original work; the merge commit exists
-  only to record containment.
-- **Carries file changes:** a hotfix coming home. Review it as a normal change,
-  and approve its held workflow runs, because unlike a routine back-merge this
-  one has something to test.
+This is not the held-run signature described further down. There, the runs of
+an Actions-opened pull request were withheld and recorded with zero jobs; here
+they executed normally. Both were observed in this repository, two days apart,
+so treat withholding as possible rather than certain and read the runs instead
+of predicting them.
 
 ---
 
@@ -387,10 +285,9 @@ permitted to create or approve pull requests*, a message that reads like a token
 problem and is not one.
 
 **A workflow with no `pull_request` trigger is never exercised by review.** The
-back-merge runs on `push` to `main` and the release PR workflow on `push` to
-`develop`, so neither is exercised by the pull request that changes it: one that
-moves or renames a script they call goes green and fails on the next merge
-instead.
+benchmark and gate-pin workflows both run on `push` to `main`, so neither is
+exercised by the pull request that changes it: one that moves or renames a
+script they call goes green and fails on the next merge instead.
 When relocating a script, grep **every** workflow, not just the one CI runs:
 
 ```bash
@@ -398,9 +295,9 @@ grep -rn 'run: \./' .github/workflows/
 ```
 
 **A PR the workflow opens leaves runs that look like failures, and they are not
-runs GitHub withheld.** All seventeen release and back-merge PRs this repository
-has opened from a workflow received their `pull_request` runs within seconds of
-opening. The recursion rule that is supposed to stop `GITHUB_TOKEN` triggering a
+runs GitHub withheld.** All seventeen release and back-merge pull requests this
+repository opened from a workflow, while it still had two branches, received
+their `pull_request` runs within seconds of opening. The recursion rule that is supposed to stop `GITHUB_TOKEN` triggering a
 workflow never applied to a single one of them, so *no runs at all* is the wrong
 thing to look for. What varies is whether a run **starts**: eight of them
 concluded `failure` carrying `total_count: 0` jobs and GitHub's startup line,
@@ -422,9 +319,8 @@ four from the eight, and this repository does not know what does.
 **Nothing here is ever `action_required`,** which is the trap: an approval state
 was the third explanation and it is not what the API reports. There is nothing
 held, so there is nothing to approve, and re-running an attempt reproduces the
-same empty run. This is why the routine back-merge is a fast-forward that opens
-no pull request at all. A run that cannot be made to succeed is worse than no
-run, because it is indistinguishable from a real failure in the checks list.
+same empty run. A run that cannot be made to succeed is worse than no run,
+because it is indistinguishable from a real failure in the checks list.
 
 ---
 
@@ -443,7 +339,7 @@ What it does:
 4. Creates branch `ai-config/sync-mobile-<YYYY-MM-DD>` (or appends `-2`, `-3` if it already exists).
 5. Commits with message `sync: mobile config from acme-mobile`.
 6. Pushes the branch to `origin`.
-7. Opens a PR against `develop`:
+7. Opens a PR against `main` (`SYNC_BASE` overrides it, for a managed config repo that runs gitflow):
    - `gh` if installed (GitHub)
    - `glab` if installed (GitLab)
    - Otherwise prints branch info for manual PR creation.

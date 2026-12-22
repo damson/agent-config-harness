@@ -65,22 +65,6 @@ sync project:
 gate-pin-preview:
     @./bin/bump-gate-pin.sh --dry-run
 
-# Open (or refresh) the release PR promoting develop → main. Never merges.
-release:
-    @./bin/open-release-pr.sh
-
-# Print the release PR body without touching GitHub.
-release-preview:
-    @./bin/open-release-pr.sh --dry-run
-
-# Open (or refresh) the PR bringing main back into develop after a release. Never merges.
-backmerge:
-    @./bin/backmerge.sh
-
-# Say what the back-merge would do, without pushing or opening anything.
-backmerge-preview:
-    @./bin/backmerge.sh --dry-run
-
 # ── Evaluation ────────────────────────────────────────────
 
 # AI-powered config-quality scoring. Pass a domain or omit for all. Requires Claude CLI.

@@ -10,7 +10,7 @@
 
 load helpers/common
 
-# A repo with origin, a develop branch, and the same ignore rule the real one
+# A repo with origin, a main branch, and the same ignore rule the real one
 # has over benchmarks/scores.
 make_repo() {
     local dir remote
@@ -19,7 +19,7 @@ make_repo() {
     git init -q --bare "$remote/origin.git"
     (
         cd "$dir"
-        git init -q -b develop .
+        git init -q -b main .
         git config user.email t@t
         git config user.name T
         mkdir -p benchmarks/scores config
@@ -28,7 +28,7 @@ make_repo() {
         git add -A
         git commit -q -m "base"
         git remote add origin "$remote/origin.git"
-        git push -q -u origin develop
+        git push -q -u origin main
     )
     printf '%s %s' "$dir" "$remote/origin.git"
 }
@@ -99,7 +99,7 @@ remote_branches() {
     make_score "$REPO" "2026-09-01T120000-acme" acme 2026-09-01
     publish
     [ "$status" -eq 0 ]
-    grep -q 'pr create --base develop --head benchmark/scores' "$GH_CALLS"
+    grep -q 'pr create --base main --head benchmark/scores' "$GH_CALLS"
     ! grep -q 'pr edit' "$GH_CALLS"
     # The record is ON the branch, not merely committed locally.
     run git -C "$REMOTE" show "benchmark/scores:benchmarks/scores/2026-09-01T120000-acme.json"
@@ -246,17 +246,17 @@ sys.exit(0 if tail and "exit 1" in tail[-1].get("run", "") else 1)
     # not an ancestor afterwards.
     git -C "$REPO" fetch -q origin
     git -C "$REPO" merge -q --squash FETCH_HEAD 2>/dev/null || true
-    git -C "$REPO" checkout -q develop
+    git -C "$REPO" checkout -q main
     git -C "$REPO" merge -q --squash origin/benchmark/scores
     git -C "$REPO" commit -q -m "benchmark records"
-    git -C "$REPO" push -q origin develop
+    git -C "$REPO" push -q origin main
 
     # A later run with a new record must publish that one alone.
     rm -f "$REPO/benchmarks/scores/2026-09-01T120000-acme.json"
     make_score "$REPO" "2026-09-02T120000-acme" acme 2026-09-02
     GH_EXISTING_PR=77 publish
     [ "$status" -eq 0 ]
-    run bash -c "git -C '$REMOTE' diff --name-only develop benchmark/scores -- benchmarks/scores"
+    run bash -c "git -C '$REMOTE' diff --name-only main benchmark/scores -- benchmarks/scores"
     assert_contains "$output" "2026-09-02T120000-acme.json"
     assert_not_contains "$output" "2026-09-01T120000-acme.json"
 }

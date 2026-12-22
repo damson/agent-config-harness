@@ -109,9 +109,10 @@ teardown() {
 }
 
 @test "coverage-comment: the delta names the base branch it was measured against" {
-    # The release pull request's base is main, not develop. The figure is
-    # already measured against whatever baseline the caller passed; this
-    # asserts the caption follows it instead of naming develop by habit.
+    # Every pull request here has main as its base, and the three tests above
+    # pass a base of their own. The figure is already measured against whatever
+    # baseline the caller passed; this asserts the caption follows it instead of
+    # naming a branch by habit.
     printf '{"percent_covered":"75.15","covered_lines":120,"total_lines":160}' > "$COV/base.json"
     run env GITHUB_BASE_REF=main \
         "$REPO_ROOT/bin/post-coverage-comment.sh" 7 "$COV" --base "$COV/base.json" --dry-run
@@ -281,15 +282,11 @@ push_branches() {
 }
 
 @test "coverage workflow: coverage runs for every event and branch that matters" {
-    # The routine back-merge is a fast-forward now and opens no pull request,
-    # so there is nothing left to skip. Asserting merely that "head_ref" is
-    # absent from the condition is too weak: `github.event_name == 'push'`
-    # satisfies it while silently skipping coverage on EVERY pull request,
-    # which is worse than the special case being removed.
+    # Nothing is skipped here, and asserting merely that "head_ref" is absent
+    # from the condition is too weak: `github.event_name == 'push'` satisfies it
+    # while silently skipping coverage on EVERY pull request.
     #
-    # So evaluate the condition for the pairs that matter, including the
-    # divergent back-merge PR, which is the one back-merge that still opens a
-    # pull request and the one with something to measure. No condition at all
+    # So evaluate the condition for the pairs that matter. No condition at all
     # is the current state and passes.
     require_python_yaml
     run python3 -c '
@@ -313,9 +310,7 @@ def fires(event, head):
     return bool(eval(expr))
 
 sys.exit(0 if (fires("pull_request", "feature/x")   # an ordinary PR
-               and fires("pull_request", "main")    # the divergent back-merge PR
-               and fires("push", "main")
-               and fires("push", "develop")) else 1)
+               and fires("push", "main")) else 1)
 ' "$REPO_ROOT/.github/workflows/coverage.yml"
     [ "$status" -eq 0 ]
 }
@@ -333,15 +328,13 @@ sys.exit(0 if (fires("pull_request", "feature/x")   # an ordinary PR
     printf '%s\n' "$measured" | tr ',' '\n' | grep -qx "$branch"
 }
 
-@test "coverage workflow: both long-lived branches are measured on push" {
-    # Codecov diffs a PR against a report for its BASE commit. develop is the
-    # base of every feature PR; main is the base of the release PR, and with
-    # no report there the release comment reads "Coverage ? -> nn%" with no
-    # delta, on the one PR where the delta matters most.
+@test "coverage workflow: the trunk is measured on push" {
+    # Codecov diffs a PR against a report for its BASE commit, and main is the
+    # base of every pull request. With no report there a comment reads
+    # "Coverage ? -> nn%" with no delta.
     local measured
     measured=$(push_branches)
-    printf '%s\n' "$measured" | tr ',' '\n' | grep -qx develop
-    printf '%s\n' "$measured" | tr ',' '\n' | grep -qx main
+    [ "$measured" = "main" ]
 }
 
 @test "coverage workflow: the lines inside quoted programs are excluded from measurement" {

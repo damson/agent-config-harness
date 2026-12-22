@@ -298,7 +298,9 @@ if HOOK_DIR="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-path h
     cat >"$HOOK_DIR/pre-push" <<'HOOK_EOF'
 #!/usr/bin/env bash
 # ai-setup: refuse direct pushes to the protected branches.
-# develop integrates feature work; main carries releases. Both land via PR.
+# main is this repo's trunk. develop is refused too, because the same hook is
+# installed into whichever config repo the harness manages, and that one may
+# run gitflow.
 while read -r local_ref local_sha remote_ref remote_sha; do
     case "$remote_ref" in
         refs/heads/main|refs/heads/develop)

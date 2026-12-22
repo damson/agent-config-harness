@@ -10,8 +10,8 @@ load helpers/common
 setup() {
     cd "$REPO_ROOT"
     FIX=""
-    # The default-base tests pin develop, which a shell exporting SYNC_BASE
-    # (as a trunk consumer's might) would otherwise override.
+    # The default-base tests pin main, which a shell exporting SYNC_BASE
+    # (as a gitflow consumer's might) would otherwise override.
     unset SYNC_BASE
 }
 
@@ -127,9 +127,9 @@ make_toolbox() {
     [ -n "$branch" ]
     [ "$(git -C "$CONSUMER" show "$branch:workspace/acme/CLAUDE.md")" = "$(cat "$PROJ/CLAUDE.md")" ]
 
-    # The PR went to the stub, against develop, and the checkout returned to
+    # The PR went to the stub, against main, and the checkout returned to
     # the original branch with eval explicitly skipped.
-    assert_contains "$(cat "$STUB/gh.args")" "pr create --base develop --head $branch"
+    assert_contains "$(cat "$STUB/gh.args")" "pr create --base main --head $branch"
     assert_contains "$output" "Skipping benchmark comment"
     [ "$(git -C "$CONSUMER" branch --show-current)" != "$branch" ]
 }
@@ -153,7 +153,7 @@ make_toolbox() {
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
     assert_contains "$output" "Opening MR via glab"
-    assert_contains "$(cat "$STUB/glab.args")" "mr create --target-branch develop"
+    assert_contains "$(cat "$STUB/glab.args")" "mr create --target-branch main"
 }
 
 @test "sync-back: says how to open the PR when no forge CLI exists" {
@@ -164,7 +164,7 @@ make_toolbox() {
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
     assert_contains "$output" "Open the PR manually"
-    assert_contains "$output" "Base: develop"
+    assert_contains "$output" "Base: main"
 }
 
 @test "sync-back: refreshes the benchmark and posts it as a PR comment" {
@@ -189,30 +189,30 @@ EOF
 }
 
 @test "sync-back: SYNC_BASE sets the PR base, for gh, glab and the manual hint" {
-    # A trunk consumer opens its PRs against main. The default stays develop,
+    # A gitflow consumer opens its PRs against develop. The default stays main,
     # which the flow test above pins; this pins that the override reaches
     # every place the base is named, not only the first.
     make_flow_fixture
-    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 SYNC_BASE=main \
+    run env PATH="$STUB:$PATH" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 SYNC_BASE=develop \
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
-    assert_contains "$(cat "$STUB/gh.args")" "pr create --base main --head"
+    assert_contains "$(cat "$STUB/gh.args")" "pr create --base develop --head"
 
     make_toolbox
     rm "$STUB/gh"
     git -C "$CONSUMER" checkout -q -
     printf 'drift again\n' >> "$PROJ/CLAUDE.md"
-    run env PATH="$STUB:$TOOLBOX" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 SYNC_BASE=main \
+    run env PATH="$STUB:$TOOLBOX" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 SYNC_BASE=develop \
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
-    assert_contains "$(cat "$STUB/glab.args")" "mr create --target-branch main"
+    assert_contains "$(cat "$STUB/glab.args")" "mr create --target-branch develop"
 
     rm "$STUB/glab"
     printf 'and again\n' >> "$PROJ/CLAUDE.md"
-    run env PATH="$STUB:$TOOLBOX" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 SYNC_BASE=main \
+    run env PATH="$STUB:$TOOLBOX" AGENT_CONFIG_ROOT="$CONSUMER" AI_SETUP_SKIP_EVAL=1 SYNC_BASE=develop \
         ./bin/sync-back.sh "$PROJ"
     [ "$status" -eq 0 ]
-    assert_contains "$output" "Base: main"
+    assert_contains "$output" "Base: develop"
 }
 
 # --- The skips copy_file reports ---------------------------------------------

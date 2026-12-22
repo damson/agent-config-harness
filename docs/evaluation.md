@@ -238,7 +238,7 @@ ran `just eval` by hand.
 
 [`.github/workflows/benchmark.yml`](../.github/workflows/benchmark.yml) closes
 that. It scores every registered domain when the config it measures changes on
-`develop` (with a Monday cron as a net, because a push is reliable and a
+`main` (with a Monday cron as a net, because a push is reliable and a
 schedule is not), then runs:
 
 ```bash
@@ -260,7 +260,7 @@ Two things worth knowing about it:
   requires two, so such a pull request is permanently unmergeable while looking
   merely pending. The token needs Contents: write as well as Pull requests:
   write, and the job checks for it before spending a model call per domain.
-- **The branch is rebuilt from `develop` every run**, carrying forward whatever
+- **The branch is rebuilt from `main` every run**, carrying forward whatever
   the open pull request still holds. Grown from itself it kept every record it
   had ever carried, because the base merges it by squash and the branch never
   becomes an ancestor.
@@ -285,7 +285,7 @@ It does that in two jobs, and which one runs is a trust decision:
 | Job | Fires on | Runs |
 |---|---|---|
 | `gate` | a pull request | the **released** action, pinned by commit |
-| `dogfood` | a push to `develop`, or a dispatch | `uses: ./`, the tree as merged |
+| `dogfood` | a push to `main`, or a dispatch | `uses: ./`, the tree as merged |
 
 `uses: ./` executes the checked-out tree. A pull request can change that tree,
 so running it with `ANTHROPIC_API_KEY` in the environment would hand the secret
@@ -301,20 +301,20 @@ Three more things about it are deliberate:
   because nothing failed, not because anything passed. A pull request from a
   fork never sees repository secrets, so that state is normal there.
 - **The gate's pin follows the releases on its own.**
-  [`gate-pin.yml`](../.github/workflows/gate-pin.yml) fires on the promotion to
+  [`gate-pin.yml`](../.github/workflows/gate-pin.yml) fires on every merge to
   `main`, again on the published release, and weekly as a net. It rewrites the
-  pin on `develop`, runs the suite against the rewritten workflow, and opens a
-  pull request; it never merges. Before it existed the pin sat four releases
+  pin on a branch cut from `main`, runs the suite against the rewritten
+  workflow, and opens a pull request; it never merges. Before it existed the pin sat four releases
   behind, so pull requests were graded by a rubric the repo no longer shipped.
 - **Each of those three triggers asks about a different release**, and that is
-  deliberate. The push knows the promoted commit and nothing about tags, so it
+  deliberate. The push knows the merged commit and nothing about tags, so it
   resolves the release tagging that commit; the release event carries its own
   tag; the cron knows only that time has passed, so it falls back to whichever
   release is newest. Routing all three through "newest" is what made the push
   trigger useless: at that moment the newest release is the one *before* the
-  promotion, so it compared the pin against a release the gate already ran and
+  merge, so it compared the pin against a release the gate already ran and
   reported success having changed nothing.
-- **A promotion nobody has tagged yet is reported as not due, not as current.**
+- **A merge nobody has tagged yet is reported as not due, not as current.**
   Tagging is a step after the merge, so the usual answer on a push is that no
   release points at that commit. The job says so and exits, which reads
   differently from the pin already being up to date, and the published release

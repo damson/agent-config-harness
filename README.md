@@ -107,7 +107,7 @@ change to the rubric or the plumbing is proven against the live API before it
 can reach a consumer. Every other test of the action stubs the Claude CLI.
 
 A pull request is scored by the **released** action, pinned by commit, and the
-merged tree is scored by `uses: ./` once it lands on the integration branch.
+merged tree is scored by `uses: ./` once it lands on `main`.
 Never the other way round: `uses: ./` executes the checked-out tree, so running
 it on a pull request would hand `ANTHROPIC_API_KEY` to code the author of that
 pull request wrote. Worth copying if you point this action at a repository
@@ -258,7 +258,6 @@ Everything is driven through [`just`](Justfile); run bare `just` to list these:
 | `just validate-skills [dir]` | Structural check on a skills tree |
 | `just validate-marketplace <id>` | Structural check on a marketplace's installed skills |
 | `just eval-marketplace <id>` | Score a marketplace's skills on the rubric |
-| `just release` / `just backmerge` | Open the release and back-merge PRs. Never merges |
 
 ## 🛍️ Skills, and marketplaces
 
@@ -315,7 +314,7 @@ Full guide with worked examples: [docs/marketplaces.md](docs/marketplaces.md).
 
 - [Architecture](docs/architecture.md): the four layers in depth
 - [Evaluation](docs/evaluation.md): the rubric and how to read a score
-- [Git flow](docs/git-flow.md): branch model, release and back-merge PRs
+- [Git flow](docs/git-flow.md): one trunk, how a release is cut, and the floating `v1`
 - [Using it from another repo](docs/consuming-the-harness.md): vendoring the engine and pointing it at your own config
 - [Instruction-file loading](docs/claude-md-loading.md): what actually loads, tested with controls
 - [Shell gotchas](docs/shell-gotchas.md): four zsh/bats behaviours that return a wrong answer instead of an error

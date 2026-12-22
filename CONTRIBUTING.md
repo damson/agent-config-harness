@@ -58,21 +58,42 @@ and can run it, include the before and after scores. Remember the score moves
 
 ## Releases and changelog
 
-Gitflow: `develop` integrates, `main` releases, and `main` only moves by
-promoting `develop` through the standing release PR (`just release` opens or
-refreshes it; merging stays a human decision). Each release is tagged `vX.Y.Z`
-with a GitHub Release whose notes are the changelog, and the `v1` tag moves to
-the latest `v1.x.y` so Action consumers pinned to `@v1` pick up fixes.
+One trunk: `main` is the only long-lived branch, every change lands on it
+through a pull request, and a release is a tag on a commit that is already
+there. Each release is tagged `vX.Y.Z` with a GitHub Release whose notes are
+the changelog, and the `v1` tag moves to the newest published, non-prerelease
+`v1.x.y` so Action consumers pinned to `@v1` pick up fixes. A `v2.0.0`, a
+prerelease, and a backport older than a release already out all leave it where
+it is; [`docs/git-flow.md`](docs/git-flow.md) has those cases.
 
-The post-merge steps are manual today, run by a maintainer against the merge
-commit on `main`:
+Releasing is manual, run by a maintainer against the commit on `main` that is
+being released:
 
 ```bash
-gh release create vX.Y.Z --target main --title "vX.Y.Z" --notes "<changelog>"
-git fetch origin main && git tag -f v1 origin/main && git push -f origin v1
+rel=                                    # the tag being released, e.g. v1.11.0
+[ -n "$rel" ] || { echo "set rel first"; exit 1; }
+
+git fetch origin main                   # origin/main is a cache; read it after a fetch
+commit=$(git rev-parse origin/main)     # and check it is the commit you mean
+git tag -a "$rel" -m "$rel" "$commit" && git push origin "refs/tags/$rel"
+gh release create "$rel" --verify-tag --title "$rel" --notes-file notes.md
+
+# resolve the tag, never origin/main: main advances with every merge, and a
+# v1 moved to the branch tip publishes commits the release does not carry
+sha=$(gh api "repos/{owner}/{repo}/commits/${rel}" --jq .sha)
+git fetch origin main "$sha"
+if [ -n "$sha" ] && git merge-base --is-ancestor "$sha" origin/main; then
+  git tag -f v1 "$sha" && git push --force origin "refs/tags/v1"
+else
+  echo "$rel is not on main: leaving v1 alone"
+fi
 ```
 
-(`gh release create` makes the `vX.Y.Z` tag itself; only `v1` moves by hand.)
+The tag is created and pushed here, and `--verify-tag` refuses to publish a
+Release for a tag that does not exist, so the two steps cannot drift apart.
+Only `v1` is ever forced. [`docs/git-flow.md`](docs/git-flow.md) has the full
+procedure, including why the tag is resolved through the API rather than read
+locally.
 
-There is no `CHANGELOG.md`, deliberately: the release PR carries the full
-inventory of what ships, and the GitHub Release keeps it.
+There is no `CHANGELOG.md`, deliberately: the GitHub Release carries the
+inventory of what ships, written from the commits since the previous tag.
