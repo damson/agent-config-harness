@@ -68,11 +68,20 @@ Releasing is manual, run by a maintainer against the commit on `main` that is
 being released:
 
 ```bash
-gh release create vX.Y.Z --target main --title "vX.Y.Z" --notes "<changelog>"
-git fetch origin main && git tag -f v1 origin/main && git push -f origin v1
+rel=vX.Y.Z
+commit=$(git rev-parse origin/main)     # read it, and check it is the one you mean
+gh release create "$rel" --target "$commit" --title "$rel" --notes-file notes.md
+# resolve the tag, never origin/main: main advances with every merge, and a
+# v1 moved to the branch tip publishes commits the release does not carry
+sha=$(gh api "repos/{owner}/{repo}/commits/${rel}" --jq .sha)
+git fetch origin main "$sha"
+git merge-base --is-ancestor "$sha" origin/main \
+  && git tag -f v1 "$sha" && git push -f origin v1
 ```
 
 (`gh release create` makes the `vX.Y.Z` tag itself; only `v1` moves by hand.)
+[`docs/git-flow.md`](docs/git-flow.md) has the full procedure, including why
+the tag is resolved through the API rather than read locally.
 
 There is no `CHANGELOG.md`, deliberately: the GitHub Release carries the
 inventory of what ships, written from the commits since the previous tag.

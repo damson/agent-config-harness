@@ -89,7 +89,12 @@ Nothing in this repo tags a release. No workflow creates the tag, the GitHub
 Release or the floating `v1`, so a merged change ships to nobody until three
 manual steps run, and each one is invisible from the step before it.
 
-1. **Tag the commit being released and push the tag.** Semver, not CalVer here.
+1. **Tag the commit being released and push the tag.** Semver, not CalVer
+   here. Read what ran on that commit first: the merged-tree eval is
+   path-filtered, so on most commits it never starts, and a release cut
+   minutes after a merge can carry a dogfood run that is still pending or
+   skipped. The pull request check graded the *released* action, not this
+   tree, so it does not answer for the candidate.
 2. **Publish a GitHub Release for that tag.** The tag alone is not enough, and
    the thing that proves it is `bin/bump-gate-pin.sh`: it resolves its target
    from the latest *published Release*, not the newest tag. A pushed tag with no
