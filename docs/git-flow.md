@@ -90,11 +90,14 @@ Release or the floating `v1`, so a merged change ships to nobody until three
 manual steps run, and each one is invisible from the step before it.
 
 1. **Tag the commit being released and push the tag.** Semver, not CalVer
-   here. Read what ran on that commit first: the merged-tree eval is
-   path-filtered, so on most commits it never starts, and a release cut
-   minutes after a merge can carry a dogfood run that is still pending or
-   skipped. The pull request check graded the *released* action, not this
-   tree, so it does not answer for the candidate.
+   here. Read what ran on that commit first, because three states look like a
+   pass and are not: the merged-tree job (`Score with the merged tree`, in
+   Config Eval) is path-filtered, so a commit touching none of the listed
+   paths never starts it; `cancel-in-progress` on `config-eval-<ref>` means a
+   later push to `main` cancels a run still going; and a run with no API key
+   available to it concludes **success** carrying `Config eval: NOT RUN` in
+   its summary. The pull request check graded the *released* action, not this
+   tree, so it does not answer for the candidate either.
 2. **Publish a GitHub Release for that tag.** The tag alone is not enough, and
    the thing that proves it is `bin/bump-gate-pin.sh`: it resolves its target
    from the latest *published Release*, not the newest tag. A pushed tag with no
@@ -123,11 +126,11 @@ manual steps run, and each one is invisible from the step before it.
    hands back an annotated tag's own object instead:
 
    ```bash
-   rel=v1.9.0                                     # the tag being released
+   rel=                                           # the tag being released
    sha=$(gh api "repos/{owner}/{repo}/commits/${rel}" --jq .sha)
    git fetch origin main "$sha"                   # a clone that lacks it cannot tag it
-   if git merge-base --is-ancestor "$sha" origin/main; then
-     git tag -f v1 "$sha" && git push --force origin v1
+   if [ -n "$sha" ] && git merge-base --is-ancestor "$sha" origin/main; then
+     git tag -f v1 "$sha" && git push --force origin "refs/tags/v1"
    else
      echo "$rel is not on main: leaving v1 alone"
    fi
@@ -138,9 +141,10 @@ manual steps run, and each one is invisible from the step before it.
    refuses with "nonexistent object", the `&&` stops the push, and `v1` is left
    pointing where it was.
 
-   The ancestry test is there because the fetch removes that refusal, and it was
-   the only thing standing between a misplaced release tag and the ref consumers
-   pin by name. `commits/<tag>` answers for any commit the repository can reach,
+   The ancestry test is there because the fetch removes that refusal, and it is
+   the only MECHANICAL check standing between a misplaced release tag and the
+   ref consumers pin by name. The version rules above it are judgement, which
+   nothing in the recipe enforces. `commits/<tag>` answers for any commit the repository can reach,
    a pull request's and a fork's included, so the check asks the question the
    resolution does not: is this the released branch's own history.
 
