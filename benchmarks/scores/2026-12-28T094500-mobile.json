@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-28T09:45:00Z",
+  "domain": "mobile",
+  "git_hash": "08b9393",
+  "scores": {
+    "clarity": 4,
+    "conciseness": 2,
+    "completeness": 2,
+    "consistency": 5,
+    "actionability": 2
+  },
+  "total": 15,
+  "percentage": 60,
+  "grade": "D",
+  "rubric_version": 2
+}
